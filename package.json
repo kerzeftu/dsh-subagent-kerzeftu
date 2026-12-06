@@ -1,0 +1,77 @@
+{
+  "name": "dsh-subagent-kerze",
+  "version": "1.7.0-alpha.13",
+  "private": true,
+  "type": "module",
+  "description": "Prompt-rules sub-agent orchestration for DeepSeek Harness: PRD → TaskSpec → parallel dispatch → merge/report. No new model tools.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./client": "./dist/client.js",
+    "./run-state": "./run-state.js"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "config.default.yaml",
+    "rules/orchestrator.core.md",
+    "rules/plan.rules.md",
+    "rules/split.rules.md",
+    "rules/subagent.template.md",
+    "rules/merge.rules.md",
+    "examples/first-run.md",
+    "examples/run-through.md",
+    "locale/en.json",
+    "locale/zh-CN.json",
+    "icon.svg",
+    "README.md",
+    "examples/conformance.md",
+    "CHANGELOG.md",
+    "spec.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "subagent.md",
+    "docs/architecture.md",
+    "docs/roadmap.md",
+    "docs/benchmark-protocol.md",
+    "docs/settings-verification.md",
+    "docs/coverage-map.md",
+    "docs/spec-v0.1.md",
+    "client.js",
+    "dist/client.js",
+    "settings-editor.js",
+    "run-state.js",
+    "host-policy.js",
+    "host-preflight.js",
+    "vendor",
+    "scripts/build-client.mjs",
+    "scripts/check-rules-size.mjs",
+    "scripts/compare-runs.mjs",
+    "scripts/collect-metrics.py",
+    "test/*.test.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "check": "npm run build && node --check index.js && node --check client.js && node --check settings-editor.js && node --check dist/client.js && node --check run-state.js && node --check host-preflight.js && node --check scripts/compare-runs.mjs && python3 -m py_compile scripts/collect-metrics.py && node scripts/check-rules-size.mjs && node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "author": "kerzeftu",
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,85 @@
+# dsh-subagent-kerze — 默认配置
+# 本文件是默认值的权威文档与安装基线；运行时生效值来自 index.js 的 DEFAULT_CONFIG
+# 叠加 profile 行 `config:`（可在一级「Sub-agent 编排」设置页编辑；`.harness/config.yaml` 尚未实现）。
+# 改这里不会改变已安装实例的生效值：需同步 index.js 并重启。
+
+plugin: dsh-subagent-kerze
+confirm_mode: prd_only          # prd_only | prd_and_split
+max_parallel: 8                 # 单 step 在飞任务上限
+task_retry: 2                   # 单任务自动重试次数
+
+auto_plan_threshold:            # 只为并行加速触发：够大且能拆成互不依赖的任务
+  min_files: 12
+  min_modules: 4
+  multi_perspective_research: false
+
+clarify:                        # PLAN 前的前置澄清
+  enabled: true
+  max_questions: 3              # 只问缺项，硬上限 3
+  skip_when_complete: true      # 五要素齐全则 MUST NOT 问
+
+role_pool: [researcher, implementer, reviewer, writer, tester]  # 推荐目录，非白名单
+allow_custom_roles: true        # 允许派生 custom:<名字>，须自带三件套
+
+child_model:                    # 期望默认路由；仅原生工具公开并授权相应参数时可真正生效
+  provider: ''                   # provider/model 必须成对填写；空值继承父会话
+  model: ''
+  reasoning_effort: inherit     # inherit 或所选模型目录声明的档位（支持时包含 max）；工具不支持时停派告知
+
+role_model_map:                 # 历史兼容项：工具无逐角色选路 API 时不生效，不可当作模型切换证据
+  enabled: true
+  model: {}
+  researcher:  { reasoning: high }
+  implementer: { reasoning: medium, max_output_tokens: 4000 }
+  tester:      { reasoning: low, max_output_tokens: 2000 }
+  reviewer:    { reasoning: high }
+  writer:      { reasoning: low, max_output_tokens: 2000 }
+
+output_root: .harness/runs/<run_id>/
+
+merge:
+  conflict_policy: serialize    # serialize | reject | last_write_wins
+
+report: true
+
+brief:
+  enabled: true
+  max_chars: 1200               # 超限走 R-7.7 第 7 条拆 Run 分支
+  increment: true               # 水位线增量模式
+
+dispatch:
+  one_shot: true                # 每次派发新实例，结束即弃
+  inject_slices: true           # inputs 支持 path:start-end 切片
+  max_input_chars: 8000         # 单任务注入上限
+  declare_scope: true           # 派发首行写 dsh-access-scope 机读注释（R-8.8）
+
+result_block:
+  read_only: true               # 主 agent 只读结果块，不回读全文
+
+structure:
+  enabled: true
+  path: structure.md            # 相对项目根
+  max_lines: 150
+
+subagent_guide:                 # 子 agent 常驻操作手册（R-7.16）
+  enabled: true
+  path: subagent.md             # 相对项目根，与 structure.md 同目录
+  max_lines: 120                # 七节：环境 / 命令 / 约定 / 测试 / 禁区 / 坑 / 纪律
+  auto_create: true             # 不存在则首次派发前自动生成 v1
+  gitignore: true               # 机器维护：幂等写入项目 .gitignore 一行
+
+review:
+  local_first: true             # 先局部、无问题才整体
+
+coverage:
+  required: true                # SPLIT 出口必交锚点覆盖矩阵
+
+cost:
+  budget:
+    max_dispatches: 6           # 单 Run 派发上限（含重试/补位）；0 = 关闭预算；小 Run 取 min(任务数+1,6)
+    warn_ratio: 0.8             # 达到 80% 提醒；超限必须人工确认后上调
+
+subagent_cleanup:               # 仅保留配置兼容；无安全删除契约，始终停止自动清理
+  enabled: false
+  retention_hours: 24           # 历史保留偏好（1–168），不执行
+  max_sessions: 200             # 历史数量偏好（10–5000），不执行

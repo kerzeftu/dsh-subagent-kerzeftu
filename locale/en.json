@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sub-Agent Orchestration",
+    "description": "Prompt-rules orchestration for the native subagent tool: clarify → PRD → TaskSpec → wave dispatch → merge/report. Adds no tools; contributes one skeleton prompt section and four on-demand skills."
+  }
+}

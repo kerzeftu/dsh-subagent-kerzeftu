@@ -1,0 +1,17 @@
+# Local work, credentials and generated test debris
+.harness/
+.dsh/
+docs/evidence/
+node_modules/
+__pycache__/
+*.py[cod]
+*.tgz
+*.log
+*.bak
+*.bak-*
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# dist/client.js is deliberately versioned: DSH consumes a built client on install.

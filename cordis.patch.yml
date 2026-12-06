@@ -1,0 +1,16 @@
+# dsh-subagent-kerze — prompt-rules sub-agent orchestration.
+#
+# Inserts one plugin row. The plugin registers:
+#   - one system-prompt section (`subagent-orchestration`, the resident skeleton), and
+#   - four model-invocable skills (`subagent-orchestration-{plan,split,subagent,merge}`).
+#
+# It adds no tools, registers no commands and never writes business files by
+# itself: the orchestrator is the model, this bundle is its rulebook.
+#
+# Every setting has a default; see `config.default.yaml` next to this patch.
+# Override only what differs from the defaults, e.g. `max_parallel: 4`.
+
+- insert:
+    - id: subagent-orchestration
+      name: dsh-subagent-kerze
+      config: {}
