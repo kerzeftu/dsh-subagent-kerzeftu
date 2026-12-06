@@ -1,8 +1,8 @@
 # dsh-subagent-kerze
 
-**DeepSeek Harness 的子代理编排插件。** 当一项开发任务能拆成几块互不依赖的工作时，它让主 Agent 先写清目标、验收标准和各自能改的文件，等人确认后再调用 DSH 原生子代理并行执行，最后统一验收。小修和串行任务由主 Agent 直接做，不为编排而编排。
+**DeepSeek Harness 的子代理编排插件。** 当开发任务能拆成互不依赖的几块时，主 Agent 先写清目标、验收标准和各自可改的文件范围，经人确认后调用 DSH 原生子代理并行执行，最终统一验收。小修和串行任务由主 Agent 直接处理，不为编排而编排。
 
-当前是开发预览版（`1.7.0-alpha.13`）。**现有工作流由主 Agent 按规则推进；宿主还不能自动接管、派发或恢复。** 插件不新增模型工具，也不授予文件权限。`dsh-subagent-kerze` 是唯一安装包，不要求使用某个模型，也不替用户改 preset。
+当前为开发预览版（`1.7.0-alpha.13`）。**现有工作流由主 Agent 按规则推进；宿主尚不能自动接管、派发或恢复。** 插件不新增模型工具，不授予文件权限。`dsh-subagent-kerze` 是唯一安装包，不限定模型，也不替用户修改 preset。
 
 | 我想了解 | 从这里开始 |
 |---|---|
@@ -14,10 +14,10 @@
 
 ## 快速开始
 
-1. 准备能安装本地 bundle 的 DSH 测试 profile；需要 Node.js 22 或以上。在源码根运行 `npm run build`。完整自检需 Node.js 22.15+、Python 3 和 libzstd，不需要 `npm install`。当前版本不自动清理子会话。
-2. 在 **DSH 会话**中调用 `plugin_manager`，参数填 `action: install_bundle`、`target: dsh-subagent-kerze@link:<源码目录的绝对路径>`；把尖括号部分换成本机路径。不是在 shell 中执行 `plugin_manager`，也不是从 npm 安装。操作会影响整个 profile；若管理器返回 `restart-required`，重启原 DSH，再刷新 Web 设置页。卸载用 `remove_bundle`，目标为 `dsh-subagent-kerze`。
-3. 在项目会话说：「先写方案，不派发：把三个独立模块迁移到新接口，列清各自写入范围和验收。」先查看方案和依赖关系；要继续再明确授权实现。不要把方案确认当成文件授权。一个文件的小修应直接做，不会因此自动拆子任务。
-4. 支持宿主命令的会话可输入 `/subagent-check`：它只显示当前沙箱模式，不启动模型、不读写任务文件、不申请权限。这个回执不是路径授权，也不是自动调度已就绪的证明。
+1. 先准备一个能安装本地 bundle 的 DSH 测试 profile，要求 Node.js 22 及以上。在源码根目录执行 `npm run build`。完整自检需要 Node.js 22.15+、Python 3 和 libzstd，无需 `npm install`。注意：当前版本不会自动清理子会话。
+2. 在 **DSH 会话**中调用 `plugin_manager`，参数填 `action: install_bundle`、`target: dsh-subagent-kerze@link:<源码目录的绝对路径>`，把尖括号部分替换为本机实际路径。这一步不是在 shell 里执行 `plugin_manager`，也不是从 npm 安装。操作会影响整个 profile；如果管理器返回 `restart-required`，重启原 DSH 后刷新 Web 设置页即可。卸载时使用 `remove_bundle`，目标指向 `dsh-subagent-kerze`。
+3. 在项目会话中说：「先写方案，不派发：把三个独立模块迁移到新接口，列清各自写入范围和验收。」收到后先审阅方案和依赖关系，确认无误再明确授权实现——方案确认不等于文件授权。单文件小修直接做，不必拆成子任务。
+4. 支持宿主命令的会话可输入 `/subagent-check`：仅显示当前沙箱模式，不启动模型、不读写任务文件、不申请权限。该回执既不是路径授权，也不代表自动调度已就绪。
 
 ## 它注册了什么
 
@@ -33,14 +33,14 @@
 
 ## 触发与命令词
 
-**只为并行加速，不为多职能**：只有生产类任务（实现 / 修缺陷 / 重构 / 补测试 / 写文档 / 迁移）预估 ≥12 文件或 ≥4 模块，**并且**能拆成 ≥3 个互不依赖、写入路径不重叠的任务时，主 agent 才主动进入 PLAN——不需要用户先说「用 subagent」。串行依赖链、决策与调研直接执行；只有文件和模块两条阈值都未达到才算规模不足。默认配置下，10 文件/4 模块和 12 文件/2 模块均过规模门，11 文件/3 模块不过；过门仍须满足独立任务条件。仅要文档/方案时走 `plan_only`，不自动派发。角色是执行形态不是分工：默认全部 `implementer`，只有需要独立验证或外部检索时才派生 reviewer / researcher。用户说「别拆 / 别用 subagent」时遵循。命令词（`/plan`、确认开始、重新拆分、暂停、继续、加预算、收尾、状态、取消）由骨架定义，模型按词表响应，不是宿主斜杠命令。
+**只为并行加速，不为多职能**：生产类任务（实现 / 修缺陷 / 重构 / 补测试 / 写文档 / 迁移）预估 ≥12 文件或 ≥4 模块，且能拆成 ≥3 个互不依赖、写入路径不重叠的任务时，主 agent 主动进入 PLAN，无需用户先说「用 subagent」。串行依赖链、决策与调研直接执行；文件和模块两条阈值都未达到才算规模不足。默认配置下，10 文件/4 模块和 12 文件/2 模块均过规模门，11 文件/3 模块不过；过门仍须满足独立任务条件。仅要文档/方案时走 `plan_only`，不自动派发。角色是执行形态不是分工：默认全部 `implementer`，只有需要独立验证或外部检索时才派生 reviewer / researcher。用户说「别拆 / 别用 subagent」时遵循。命令词（`/plan`、确认开始、重新拆分、暂停、继续、加预算、收尾、状态、取消）由骨架定义，模型按词表响应，不是宿主斜杠命令。
 
 ## 配置
 
 实际生效的只有两层半：
 
 1. **默认值**：`config.default.yaml`（带注释，随包发布，是给人读的规范；运行时由 `index.js` 里的 `DEFAULT_CONFIG` 提供同一份值）。
-2. **覆盖值**：profile `cordis.patch.yml` 里本插件那一行的 `config:`——这是唯一机械生效的覆盖入口，改完需重载/重启。`normalizeConfig` 只认已知键，未知键会被丢弃并**打一条 warn**；`validateConfig` 还会检查类型与取值范围（如 `max_parallel` ∈ 1–8），越界或类型错都在激活时告警。
+2. **覆盖值**：profile `cordis.patch.yml` 里本插件那一行的 `config:`——唯一机械生效的覆盖入口，改完需重载/重启。`normalizeConfig` 只认已知键，未知键会被丢弃并**打一条 warn**；`validateConfig` 还会检查类型与取值范围（如 `max_parallel` ∈ 1–8），越界或类型错都在激活时告警。
 3. **对话中的显式指定**（半个入口）：模型按你这轮说的话临时调整，不写盘、不改默认值。
 
 **设置页（1.7.0-alpha.10）**：一级页改名「subagent 设置」（保留 `settings.section` 的 id `subagent-orchestration` 与 order 12），首页仅有默认子模型、会话清理六个字段和「具体编排」入口；二级页按「触发与派发 / 预算与输入 / 文档与验收」分组展示其余十六个字段。插件行配置入口共用同一页面组件与共享配置控制器。页内往返保留草稿，每页只保存自己的 dirty 字段；外部 revision 变化保留草稿并暂停提交，须明确载入最新或复核后重比对。恢复需确认，仅 unset 本页公开字段，不动隐藏配置、另一页或宿主 allowlist；继承的 bundle 值不一定是源码默认。关闭或刷新会丢弃草稿。保存期望路由不代表授权或实际执行，运行中 Run 固定参数不追溯。`Config` schema 随包发布，`vendor/schemastery` 是打进包内的 MIT 副本。项目级 `.harness/config.yaml` 仍**未实现读取**。
@@ -59,50 +59,50 @@
 
 ## 子会话自动清理已停用
 
-旧版只能检查当前进程是否持有子会话，无法排除其他进程正在使用它，或它马上被恢复。现在不再注册清理定时器，也不直接删除会话目录。旧的开关与保留设置继续显示，但不执行；即使旧配置仍开启，也不会自动删除会话。正在运行的旧版须由维护者重启原 DSH、加载新代码后才停止原有清理。
+旧版仅检查当前进程是否持有子会话，无法排除其他进程正在使用它，也无法阻止它被恢复。现在不再注册清理定时器，也不直接删除会话目录。旧的开关与保留设置仍会显示，但不再执行；即使旧配置仍为开启状态，也不会自动删除会话。正在运行的旧版须由维护者重启原 DSH、加载新代码后，才会停止原有清理。
 
 ## 子 agent 权限：继承 + 逐任务写范围
 
-子会话不会自己拥有权限预设，宿主只把 `auto` / `danger-full-access` 两种父级预设转发给子会话（`@deepseek-ai/dsh-subagent` `lib/index.js:459-561`），其余预设到子会话即落回部署默认级别。本插件不复制这套逻辑，而是配合 `dsh-access-permission` 的两条约定：
+子会话没有独立的权限预设，宿主仅将 `auto` / `danger-full-access` 两种父级预设转发下去（`@deepseek-ai/dsh-subagent` `lib/index.js:459-561`），其余预设到子会话一律落回部署默认级别。本插件不复制这套逻辑，而是配合 `dsh-access-permission` 的两条约定：
 
-1. **级别继承**：插件在解析子会话级别时上溯到最近的祖先会话，子会话按父会话的级别执行——用户在 GUI 选的 `workspace-write` / `full-access` 由此传导到派发出去的任务。
+1. **级别继承**：插件解析子会话级别时沿祖先链上溯到最近的祖先会话，子会话按父会话级别执行——用户在 GUI 选的 `workspace-write` / `full-access` 由此传导到派发出去的任务。
 2. **逐任务收窄**：派发提示词第一行是 `<!-- dsh-access-scope: {"write":[…]} -->`，`write` = 任务 `owned_paths` ∪ 它自己的运行目录。越界写在子会话内直接拒绝（`[access: 越界写入]`），不弹授权框；读仍按继承级别。
 
-所以本机要跑通派发，需同时满足：父会话级别为 `workspace-write` 或 `full-access`；装了 `dsh-access-permission`（否则该注释无副作用，只退化为提示词约定）。`dispatch.declare_scope: false` 可关掉声明。
+因此本机跑通派发需同时满足：父会话级别为 `workspace-write` 或 `full-access`；装了 `dsh-access-permission`（否则该注释无副作用，只退化为提示词约定）。`dispatch.declare_scope: false` 可关掉声明。
 
 ## subagent.md：子 agent 的操作手册（1.3.0）
 
-`structure.md` 回答「代码怎么组织」，`subagent.md` 回答「怎么在这栋楼里干活」。主 agent 在首次派发前自动检测项目根的 `subagent.md`：
+`structure.md` 管「代码怎么组织」，`subagent.md` 管「怎么在这栋楼里干活」。主 agent 首次派发前自动检测项目根的 `subagent.md`：
 
-- **没有就写**：`subagent_guide.auto_create=true` 时按代码事实生成 v1（七节：环境 / 命令表 / 项目约定 / 测试要求 / 禁区 / 常见坑 / 子 agent 纪律），≤120 行，每条带出处。
-- **有就复核**：三条判据——命令变了、目录/入口变了、上次 Run 的失败根因没收录。任一中才改正文并 `version + 1`；都不中只刷新 `last_verified_at`，不重写。
-- **派发只传路径**：提示词要求子 agent 先 `read` 它，不把全文粘进每个提示词（省 token）；它出现在所有任务的 `forbidden_paths` 里，只由主 agent 在 MERGE 收尾时更新。
+- **没有就写**：`subagent_guide.auto_create=true` 时按代码事实生成 v1，共七节——环境 / 命令表 / 项目约定 / 测试要求 / 禁区 / 常见坑 / 子 agent 纪律——≤120 行，每条标注出处。
+- **有就复核**：三条判据——命令变了、目录或入口变了、上次 Run 的失败根因未收录。命中任一条才改正文并 `version + 1`；全不命中只刷新 `last_verified_at`，不重写。
+- **派发只传路径**：提示词要求子 agent 先 `read` 它，不把全文粘进每个提示词，省 token。它出现在所有任务的 `forbidden_paths` 里，仅由主 agent 在 MERGE 收尾时更新。
 - `gitignore: true` 时幂等写一行 `.gitignore`；每次 Run 留 `subagent.snapshot.md`。与 `AGENTS.md` 冲突时以 AGENTS 为准，手册不复述通用规范。
 
 ## 子模型选择的能力边界（1.7.0-alpha.3）
 
-在一级设置页「子模型」填写成对的 provider/model 和可选思考强度；留空并选 inherit 保留宿主默认。保存仅存储**期望值**。原生 `subagent` 工具必须在**新会话**中通过宿主 `modelSelectionSettings: true` 与授权模型列表公开 provider/model/reasoning_effort 参数；旧会话可能仍只有 description/prompt/run_in_background，**不能实际换模型**；新顶层会话经 allowlist 授权后已验证显式选用 `deepseek-official/deepseek-flash`，宿主实际思考档为 `high`（配置 `inherit` 时不传思考档，并非实际取值 `inherit`）。显式目标未获授权时应停派并询问用户选择继承或在新会话配置授权，不在提示词中伪称已生效，也不能改全局设置临时切换。是否真的生效要核验子会话实际 provider/model/reasoning 回执；尚无自动读取 effective 的内部适配。角色级模型、金额硬预算、1.6.2 对照基准尚未实现。`run-state.js` 的 schema v2 状态纯函数目前**未接入实际派发或落盘**，不能据此宣称有运行态重试/预算事务。
+一级设置页「子模型」中填写成对的 provider/model 及可选思考强度；留空并选 inherit 则沿用宿主默认。保存只记录**期望值**。原生 `subagent` 工具需在**新会话**中经宿主 `modelSelectionSettings: true` 与授权模型列表公开 provider/model/reasoning_effort 参数；旧会话可能仍只有 description/prompt/run_in_background，**无法实际换模型**。新顶层会话经 allowlist 授权后已验证可显式选用 `deepseek-official/deepseek-flash`，宿主实际思考档为 `high`（配置 `inherit` 时不传思考档，并非实际取值 `inherit`）。显式目标未获授权时应停派并询问用户选择继承或在新会话配置授权，不在提示词中伪称已生效，也不改全局设置临时切换。是否生效须核验子会话实际 provider/model/reasoning 回执；目前尚无自动读取 effective 的内部适配。角色级模型、金额硬预算、1.6.2 对照基准均未实现。`run-state.js` 的 schema v2 状态纯函数**尚未接入实际派发或落盘**，不能据此宣称具备运行态重试/预算事务能力。
 
 ## 成本
 
-- 常驻部分只有一段骨架，目标 ≤1200 token；四个阶段规则只在用到时加载。
-- 子 agent 固定开销最大：默认任务数 3–6（7+ 须用户确认）；小 Run（3–5 任务）预算缩到 `任务数 + 1`，报告可精简到 ≤40 行。
-- 输出上限旧角色字段尚未绑定到当前原生 `subagent` 工具，不能拿这些数值预测真实账单；改已有文件用 `edit`，MUST NOT 整篇重写。
-- 子代理和主会话都产生费用。不能从零散历史调用推导节省比例；当前尚无满足[成对基准协议](<docs/benchmark-protocol.md>)的完整数据。
-- 缓存卫生：改骨架/规则会破坏前缀缓存且重启后才生效；长会话及时开新会话，主会话长上下文是另一笔固定成本。
-- 主 agent 只读 Result Block，不回读产出全文；review 先读 `structure.md`、能局部就局部。
+- 常驻骨架控制在 ≤1200 token，四个阶段规则按需加载，不常驻。
+- 子 agent 固定开销最大。默认任务数 3–6，超过 7 须用户确认；小 Run（3–5 任务）预算缩至 `任务数 + 1`，报告可精简到 ≤40 行。
+- 输出上限旧角色字段尚未绑定到当前原生 `subagent` 工具，这些数值不能用来预测真实账单。改已有文件用 `edit`，MUST NOT 整篇重写。
+- 子代理和主会话都产生费用，不能从零散历史调用推导节省比例——当前尚无满足[成对基准协议](<docs/benchmark-protocol.md>)的完整数据。
+- 缓存卫生：改骨架或规则会破坏前缀缓存，且重启后才生效。长会话应及时开新会话，主会话的长上下文本身就是另一笔固定成本。
+- 主 agent 只读 Result Block，不回读产出全文；review 先读 `structure.md`，能局部就不全局。
 
 ## 边界
 
-- 依赖宿主已有能力：文件工具、`subagent`（当前公开 `run_in_background`）、`list_agents` / `job_output`、`skills`、`systemPrompt`。本插件不新增模型可见工具。
-- 不写业务代码、不改 PRD 之外的仓库文件；产出都在 `.harness/` 与任务自己的 `owned_paths` 里。
-- 与 `AGENTS.md` 分工：AGENTS 管「怎么干活」，`structure.md` 管「代码怎么组织」；冲突以 AGENTS 为准。
+- 依赖宿主已有能力：文件工具、`subagent`（当前公开 `run_in_background`）、`list_agents` / `job_output`、`skills`、`systemPrompt`，本插件不新增模型可见工具。
+- 不写业务代码，不改 PRD 之外的仓库文件，产出集中在 `.harness/` 与任务自身的 `owned_paths` 中。
+- 与 `AGENTS.md` 的分工：AGENTS 管「怎么干活」，`structure.md` 管「代码怎么组织」，冲突时以 AGENTS 为准。
 
 ## 故障排查
 
 - **没有 `/subagent-check`**：确认安装回执，按要求重启。宿主命令服务不可用时，常规工作流不受影响。
-- **模型目录正常，但子代理没有用预期模型**：检查新会话的原生工具参数、宿主 allowlist 和子会话实际回执，只看设置页不算验证。
-- **文件操作被拒绝**：子代理返回 `blocked`，记录已有改动，不重试、不换工具、不自行提权。主代理停止新增派发，并核对现场，不代做受拒操作。没有宿主强制执行时，这是模型工作流规则，不是跨工具隔离。
+- **模型目录正常，但子代理用了非预期模型**：核查新会话的原生工具参数、宿主 allowlist 和子会话实际回执——只看设置页不算验证。
+- **文件操作被拒绝**：子代理返回 `blocked`，记录已有改动，不重试、不换工具、不自行提权。主代理停止新增派发，核对现场，不代做受拒操作。没有宿主强制执行时，这属于模型工作流规则，不是跨工具隔离。
 
 历史权限组件的命令边界（见规则 R-8.8；非所有后端的通用行为）：
 

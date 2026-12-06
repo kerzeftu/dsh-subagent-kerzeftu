@@ -1,23 +1,23 @@
 # DeepSeek Harness · Sub-Agent 编排插件 `dsh-subagent-kerze`
 ### ——需求规格 v0.17.0-alpha（开发中；正式验收以运行态证据为准）
 
-> v0.2 相对 v0.1 的改动集中在：插件物理形态、宿主工具的真实映射、全局要求 brief（含水位线增量）、输入切片、结果块只读、成本控制；v0.3–v0.8 依次补充结构地图、生态协同、澄清门 / 角色映射 / 覆盖矩阵、派发预算、逐任务写权限声明；v0.9 补写权限声明在实测中暴露的两条使用约定；v0.10 硬化发布物与彩排证据；v0.11 把触发策略改为「生产类主动、决策类灵活」。
+> v0.2 相对 v0.1 的改动：插件物理形态、宿主工具真实映射、全局要求 brief（含水位线增量）、输入切片、结果块只读、成本控制。v0.3–v0.8 依次补充结构地图、生态协同、澄清门 / 角色映射 / 覆盖矩阵、派发预算、逐任务写权限声明。v0.9 补写权限声明在实测中暴露的两条使用约定。v0.10 硬化发布物与彩排证据。v0.11 把触发策略改为「生产类主动、决策类灵活」。
 > v0.14 增加「轻量默认」：5 文件以上才编排、小 Run 省 PRD/report、预算默认 6。v0.15 增加设置页（Config schema + client 半边）与子 agent 会话自动清理；v0.15.1 把设置页提升为一级选项卡（`settings.section`），与插件行配置并存。v0.16 把触发目的收敛为「只为并行加速」：阈值 12 文件 / 4 模块、必须能拆出 ≥3 个互不依赖任务，角色回到执行形态（默认 implementer）。v0.16.1 进一步拆掉接力：任务全平级无依赖、单波发出、reviewer 不得接 implementer。逐条变更见 §15 修订记录；[v0.1 原稿](<docs/spec-v0.1.md>)仅供历史比对。
 
 ---
 
 ## 0. 本规格的地位与硬性约束
 
-本规格描述现有的**规则型**编排协议及可安装的 DSH 插件包（bundle）。alpha.11 另提供可选的人类命令 `/subagent-check`：只查询当前会话原生沙箱模式，不推定路径授权，也不请求授权或接管任务。宿主自动派发与恢复因缺少接管和委派契约而未启用。
+本规格定义现有的**规则型**编排协议及可安装的 DSH 插件包（bundle）。alpha.11 新增可选人类命令 `/subagent-check`，仅查询当前会话的原生沙箱模式——不推定路径授权，不请求授权，也不接管任务。宿主自动派发与恢复因缺少接管和委派契约，目前未启用。
 
 - 包名 / 插件 id：`dsh-subagent-kerze`（`dsh-subagent` 已被官方包占用，不得复用）。
-- 规则以 Markdown 存放于包内，是运行时读取的资产；`.md` 是**唯一事实源**，不生成构建期副本。
-- 插件安装后对当前 profile 的**全部会话**生效；影响面见 §14 成本控制。
+- 规则以 Markdown 存放于包内，运行时直接读取；`.md` 是**唯一事实源**，不生成构建期副本。
+- 插件安装后，对当前 profile 的**全部会话**生效；影响面见 §14 成本控制。
 
 **硬性约束：**
 
 1. **不新增任何模型可见工具**，不设计新的函数调用接口。
-2. **不新增模型可见工具**。`index.js` 承担配置/注册/会话清理，`client.js` 承担设置页；阶段编排仍在规则中。该条取代早期「只允许一处代码」的过时限制，见 §15 v0.17 补充。
+2. **不新增模型可见工具**。`index.js` 承担配置、注册与会话清理，`client.js` 承担设置页；阶段编排仍在规则中。该条取代早期「只允许一处代码」的过时限制，见 §15 v0.17 补充。
 3. 所有规则必须**可判定**：明确触发条件、输入、输出、失败分支。禁止"酌情""适当""视情况"这类不可判定表述。
 4. 规则编号化（`R-3.2` 形式），中文书写，字段 / schema / 标识符保持英文。
 5. 需要宿主能力处写成「宿主前置依赖」，不自造轮子。
@@ -37,15 +37,15 @@
 
 **结论：无阻塞项。**
 
-**工具形态已核实**（`@deepseek-ai/dsh-subagent` seam + `@deepseek-ai/dsh-tool-subagent`）：委派工具的 `backgroundMode` 默认 `one-shot`，可配 `continuable`；一次性子级以单个结果结算，**不受 `maxActiveSubagents` 名额限制**。`maxDepth` 默认 `1`（只允许直接子级，子 agent 不能再派发）；`maxActiveSubagents` 默认 `8`，只约束可续接子级，容量耗尽报 `ACTIVATION_LIMIT_REACHED` 且不排队。每次请求可用 `agentOptions` 覆盖 provider / model / 推理强度 / 输出 token 上限，但需提供方声明对应能力。
+**工具形态已核实**（`@deepseek-ai/dsh-subagent` seam + `@deepseek-ai/dsh-tool-subagent`）：委派工具的 `backgroundMode` 默认 `one-shot`，可配 `continuable`。一次性子级以单个结果结算，**不受 `maxActiveSubagents` 名额限制**。`maxDepth` 默认 `1`，即只允许直接子级，子 agent 不能再往下派发。`maxActiveSubagents` 默认 `8`，仅约束可续接子级；容量耗尽时报 `ACTIVATION_LIMIT_REACHED`，不排队等待。每次请求可通过 `agentOptions` 覆盖 provider、model、推理强度、输出 token 上限，前提是提供方声明了对应能力。
 
-**R-1.1** 派发 MUST 使用 `subagent` 工具，并显式声明 `backgroundMode: one-shot`（默认值即 `one-shot`，显式写出以防默认值漂移）与 `run_in_background: true`；同一 step 内分批发出的调用 MUST 一并回收（`list_agents` 轮询 + `job_output` 取值）。
+**R-1.1** 派发 MUST 使用 `subagent` 工具，并显式声明 `backgroundMode: one-shot`（默认值即 `one-shot`，仍须显式写出以防默认值漂移）和 `run_in_background: true`。同一 step 内分批发出的调用 MUST 一并回收，走 `list_agents` 轮询 + `job_output` 取值。
 
-**R-1.2 一次性上下文**：每次派发 MUST 创建一个全新的子 agent 实例，该实例结束即弃用。MUST NOT 把一个子 agent 复用于第二个任务；MUST NOT 对已结束的子 agent 用 `send_message` 追加任务。以 one-shot 形态派发亦使编排不占用 `maxActiveSubagents` 名额，避免与其它会话争容量。
+**R-1.2 一次性上下文**：每次派发 MUST 创建全新的子 agent 实例，用完即弃。不得将同一子 agent 复用于第二个任务，也不得对已结束的子 agent 通过 `send_message` 追加任务。以 one-shot 形态派发时，编排不占用 `maxActiveSubagents` 名额，避免与其它会话争抢容量。
 
-**R-1.3** 当 ready 任务数 > `max_parallel × 2`，或需要脚本化编排（多阶段 barrier）时，允许整批改用 `workflow` 派发；此时 TaskSpec schema、Result Block、`owned_paths` 契约不变。
+**R-1.3** 当 ready 任务数 > `max_parallel × 2`，或需要脚本化编排（多阶段 barrier）时，允许整批改用 `workflow` 派发。此时 TaskSpec schema、Result Block、`owned_paths` 契约不变。
 
-**R-1.4** 子 agent MUST NOT 看到主 agent 的对话历史；其全部上下文 = 派发提示词 + 它自己读取的文件。因此派发提示词 MUST 自包含（见 R-8.3）。
+**R-1.4** 子 agent MUST NOT 看到主 agent 的对话历史。其全部上下文 = 派发提示词 + 它自己读取的文件。因此派发提示词 MUST 自包含（见 R-8.3）。
 
 ---
 
@@ -84,7 +84,7 @@ IDLE ──触发──> PLAN ──PRD就绪──> AWAIT_CONFIRM
                                                  MERGE ──> REPORT ──> IDLE
 ```
 
-`PAUSED` 是与上述主线正交的运行标志，不是独立状态。
+`PAUSED` 是与主线正交的运行标志，并非独立状态。
 
 **R-3.1** 状态跃迁只能由用户命令或内部完成事件触发，禁止跳态，禁止回退到已结束的 Run。
 
@@ -102,7 +102,7 @@ IDLE ──触发──> PLAN ──PRD就绪──> AWAIT_CONFIRM
 | 状态、进度 | 打印当前 Run 的任务表与完成比例（由 state.json 重建） |
 | 取消、算了 | 终止 Run，保留已有产出，不回滚，写 `run.cancelled` |
 
-**R-3.3** **"轮"的定义**：一个 step。并发上限、补位、批量发起都以 step 为单位计算；禁止用"多轮对话"这类歧义表述。
+**R-3.3** **"轮"的定义**：一个 step。并发上限、补位、批量发起均以 step 为单位计算；禁止使用"多轮对话"这类歧义表述。
 
 **R-3.4** 同一时刻 MUST 只有一个 active Run。已有 active Run 时收到新 Run 请求，MUST 提示用户先取消或等待，MUST NOT 并行开两个 Run。
 
@@ -197,8 +197,8 @@ subagent_cleanup:               # 历史配置兼容；自动清理已停用
 
 **R-5.0 前置澄清**（`clarify.enabled=true`）：
 
-1. 写 PRD 前 MUST 逐项核对五要素：① 目标 ② 范围边界（改哪 / 不改哪）③ 验收口径 ④ 技术栈与依赖约束 ⑤ 优先级。
-2. 缺任一 → MUST 先问，题数 ≤ `clarify.max_questions`；每题给 2–4 个候选 + "其他"，MUST NOT 一次抛一长串问题。
+1. 动笔写 PRD 前 MUST 逐项核对五要素：① 目标 ② 范围边界（改哪 / 不改哪）③ 验收口径 ④ 技术栈与依赖约束 ⑤ 优先级。
+2. 五项缺任一 → MUST 先问，题数 ≤ `clarify.max_questions`；每题给 2–4 个候选 + "其他"，MUST NOT 一次抛一长串问题。
 3. 五项齐全 → MUST NOT 问（`clarify.skip_when_complete`），直接进 R-5.1。
 4. 答案 MUST 写入 PRD「已澄清」节；其中改变派发契约的条目 MUST 按 R-7.6 的固定字段落入 Brief（硬约束 / 验收标准 / 技术上下文），标注 `clarify#<n>`。
 5. 用户明确说"别问了直接干" → 跳过并记 `skip_reason`，未澄清项 MUST 列进报告。
@@ -241,19 +241,19 @@ MUST 直接执行、不主动启用：同时低于配置的文件和模块阈值
 
 ## 6. 阶段二 · AWAIT_CONFIRM
 
-**R-6.1 `confirm_mode=prd_only`**：PRD 落盘后打印 `PRD 已就绪：<路径>｜锚点 N 个｜确认开始执行？`；收到确认后 SPLIT → DISPATCH 一气呵成，中间不再打断。
+**R-6.1 `confirm_mode=prd_only`**：PRD 落盘后打印 `PRD 已就绪：<路径>｜锚点 N 个｜确认开始执行？`；收到确认即执行 SPLIT → DISPATCH，中间不再打断。
 
-**R-6.2 `confirm_mode=prd_and_split`**：SPLIT 完成后再打印 TaskSpec 总表 `编号｜角色｜一句话目标｜依赖｜产出路径`，等第二次确认才 DISPATCH。
+**R-6.2 `confirm_mode=prd_and_split`**：SPLIT 完成后打印 TaskSpec 总表 `编号｜角色｜一句话目标｜依赖｜产出路径`，须等第二次确认方可 DISPATCH。
 
 **R-6.3** 未收到对应确认前，MUST NOT 派发任何 sub agent。
 
-**R-6.4** `PAUSED=true` 时不接受任何确认，MUST 先恢复。唯一例外：由 R-8.7 预算耗尽置位的 `PAUSED`，此时只接受「加预算」与「收尾」两种指令。
+**R-6.4** `PAUSED=true` 时不接受任何确认，MUST 先恢复。唯一例外：R-8.7 预算耗尽置位的 `PAUSED`，此时只接受「加预算」与「收尾」两种指令。
 
 ---
 
 ## 7. 阶段三 · SPLIT：PRD → TaskSpec + Brief
 
-**R-7.1 TaskSpec schema**（每个任务一段 YAML front matter + 正文指令）：
+**R-7.1 TaskSpec schema**（每个任务由一段 YAML front matter 加正文指令组成）：
 
 ```yaml
 id: T01
@@ -276,24 +276,33 @@ acceptance:               # 可机检或可人检的硬条件
   - <条件>                # SHOULD 附 evidence: <path>#L<start>-L<end>（R-10.7）
 ```
 
-**R-7.2 拆分规则**：
+The user has provided only a section heading — "**R-7.2 拆分规则**：" — with no body text to rewrite. There is no document content following this heading. I need to ask the user to provide the actual text they want me to rewrite, since I cannot fabricate content (rule 5: 不编造新事实).
 
-1. 一个锚点可拆成多个 TaskSpec；拆分依据是**可并行的工作单元**（写入路径互不重叠、无先后依赖），MUST NOT 按角色 / 视角 / 职能拆。锚点内含 ≥2 个互不重叠的写入面时 MUST 拆。任务链天然串行（后任务需要前任务产出）时 MUST NOT 编排。
-2. 单个 TaskSpec 应能在**一次** sub agent 调用内完成；若预计需要多轮长程推理，MUST 继续拆细。
-3. 拆分后任务数 MUST 落在 3–6（默认粒度；3–5 为**小 Run**，12+ 文件但只能拆成 3–5 块、目标单一）。确需 7–20 个时 MUST 同时满足：PRD 逐条写明为何不可合并；已获用户确认。>20 说明 PRD 粒度失控，MUST 先合并锚点；<3 说明不值得启用编排（按 §14 直接执行）。
+请提供 **R-7.2 拆分规则** 下的正文内容，我才能按规则重写。目前只看到一个标题，没有可供改写的文本。
+
+1. 一个锚点可拆成多个 TaskSpec，拆分依据是**可并行的工作单元**——写入路径互不重叠、无先后依赖。MUST NOT 按角色、视角或职能拆。锚点内含 ≥2 个互不重叠的写入面时 MUST 拆；任务链天然串行（后任务需要前任务产出）时 MUST NOT 编排。
+
+2. 单个 TaskSpec 应能在**一次** sub agent 调用内完成。若预计需要多轮长程推理，MUST 继续拆细。
+
+3. 拆分后任务数 MUST 落在 3–6（默认粒度）。3–5 为**小 Run**，典型场景：12+ 文件但只能拆成 3–5 块、目标单一。确需 7–20 个时 MUST 同时满足：PRD 逐条写明为何不可合并；已获用户确认。>20 说明 PRD 粒度失控，MUST 先合并锚点；<3 说明不值得启用编排（按 §14 直接执行）。
+
 4. 小 Run MUST 在 TaskSpec 总表与 `state.json` 中标 `run_scale: small`，MUST 跳过 tester / writer 这类凑数角色；预算按 R-8.7 第 7 条缩放。
+
 5. **小 Run 轻量产物**：MAY 省略独立 PRD 文件（目标 / 非目标 / 验收 / 锚点 MUST 写进 brief v1 的对应字段，R-5.2 例外）；MAY 省略 `report.md`（对话给 ≤5 行结论 + `state.json.checks` 即可）；`brief.v1.md`、`state.json`、`structure.md` 仍是必需产物。
 
 **R-7.3 全平级、无依赖（禁止接力）**：
 
-1. 所有 TaskSpec 的 `depends_on` 固定为 `[]`；任务 MUST 能在同一 step 内全部并行发出。
-2. 拆分时必须保证 `owned_paths` 互不重叠；若两任务需要同一文件、或后任务需要前任务的产出，MUST 合并为同一个 TaskSpec（或直接执行），MUST NOT 用依赖制造接力。
-3. MUST NOT 分波、MUST NOT 等一个子 agent 的产出再派下一个；`workflow` 之内也只并行、不串行拼装。
+1. 所有 TaskSpec 的 `depends_on` 固定为 `[]`；同一 step 内的任务 MUST 全部并行发出。
+2. 拆分时 `owned_paths` 必须互不重叠。两个任务若涉及同一文件，或后一任务依赖前一任务的产出，MUST 合并为同一个 TaskSpec（或直接执行），MUST NOT 用依赖链制造接力。
+3. MUST NOT 分波派发，MUST NOT 等一个子 agent 产出后再派下一个；`workflow` 之内同样只并行，不串行拼装。
 
+**R-7.4 冲突规则（合并而非接力）**：两个 TaskSpec 的 `owned_paths` 重叠时，必须优先调整拆分方案，将重叠面归入单一任务，或直接合并为一个 TaskSpec；若仍无法消除重叠，则退化为直接执行，不启用编排。`conflict_policy` 仅保留兼容：`reject` 报错交用户处理；`serialize` / `last_write_wins` 禁止用于跨 agent 接力。
 
-**R-7.4 冲突规则（合并而非接力）**：两个 TaskSpec 的 `owned_paths` 重叠时，MUST 先改拆分（把重叠面收回一个任务）或合并为一个 TaskSpec；仍无法消除 → MUST 直接执行、不启用编排。`conflict_policy` 仅保留兼容：`reject` 报错交用户；`serialize` / `last_write_wins` MUST NOT 用于跨 agent 接力。
+The user's message appears to be a section heading only, with no body text to rewrite. I need to ask what content they'd like me to work with.
 
-**R-7.5 角色分配（执行形态，不是分工）**：
+---
+
+你只给了一个标题，没有提供需要重写的正文内容。请把 R-7.5 这一节的完整正文贴过来，我来改写。
 
 1. `role_pool` 是**执行形态目录**，不是分工要求。触发编排的动机是并行加速，不是覆盖职能。
 2. 默认所有任务用 `implementer`；只有任务本身需要独立验证（`reviewer`）或外部检索（`researcher`）时才派生其他角色。MUST NOT 为"多职能"而造任务或拆锚点。
@@ -302,20 +311,19 @@ acceptance:               # 可机检或可人检的硬条件
 5. 角色默认只决定提示词变体；`role_model_map.enabled=true` 时按 R-7.14 追加 `agentOptions`。
 6. `reviewer` / `researcher` MUST NOT 作为接力的下游任务（等 implementer 产出再派）；需要独立审查时由主 agent 在 MERGE 后按 R-10.8 处理，或单独派一次只读 reviewer（不计并行收益、写明理由、计入预算）。
 
+**R-7.6 Brief 生成规则**（`brief.enabled=true` 时，Brief 作为 SPLIT 的必交产物）：
 
-**R-7.6 Brief 生成规则**（`brief.enabled=true` 时，为 SPLIT 的必交产物）：
-
-1. 路径 `.harness/runs/<run_id>/brief/brief.v1.md`，**每个 Run 一份**，在 SPLIT 结束时生成。
-2. 固定字段，缺任一 → MUST NOT 进入 DISPATCH：目标 / 非目标 / 硬约束 / 验收标准 / 术语与命名 / 技术上下文（栈、版本、可用命令）/ 全局禁区。
+1. 路径 `.harness/runs/<run_id>/brief/brief.v1.md`，每个 Run 生成一份，在 SPLIT 结束时产出。
+2. 必须包含以下固定字段，缺任一即 MUST NOT 进入 DISPATCH：目标 / 非目标 / 硬约束 / 验收标准 / 术语与命名 / 技术上下文（栈、版本、可用命令）/ 全局禁区。
 3. 篇幅 ≤ `brief.max_chars`（默认 1200 字）。
-4. **每条硬约束标出处**（`PRD §x` / `用户原话` / `代码事实:<path>:<line>`）；无出处者 MUST NOT 写入。
-5. 只读冻结：开始派发后 MUST NOT 修改；确需修改走 R-7.7 的升版流程。
+4. 每条硬约束须标注出处（`PRD §x` / `用户原话` / `代码事实:<path>:<line>`）；无出处者 MUST NOT 写入。
+5. 只读冻结：派发启动后 MUST NOT 修改；确需变更，走 R-7.7 升版流程。
 6. 生成后 MUST 与 PRD 的"目标 / 非目标 / 硬约束"段逐条对账，核对结论写入 TaskSpec 总表末尾。
 
 **R-7.7 Brief 增量与版本**（`brief.increment=true` 时）：
 
-1. **水位线**：文件头记 `summarized_through: 用户第 N 条消息`（按用户消息序号计，不按 step）；每次派发前只扫描该水位线之后的内容，扫描完更新水位线。
-2. **三条判据（替代"重要度感觉"）**——只有改变派发契约的内容允许进入 Brief：
+1. **水位线**：文件头记录 `summarized_through: 用户第 N 条消息`（以用户消息序号为基准，而非 step）；每次派发前仅扫描该水位线之后的内容，扫描完毕即更新水位线。
+2. **三条判据（取代"重要度感觉"）**——只有满足"改变派发契约"这一条件的内容，才允许进入 Brief：
 
    | 用户消息改变了什么 | 动作 |
    |---|---|
@@ -324,15 +332,16 @@ acceptance:               # 可机检或可人检的硬条件
    | 验收标准（怎么算完成） | 必入 Brief |
    | 其余（背景、闲聊、提问、确认） | 不入 Brief，仅推进水位线 |
 
-3. **版本与快照**：追加后升版为 `brief.v2.md` 等；派发时把当时版本快照进 `brief/`，报告记录 `T05 ← brief.v2`。
+3. **版本与快照**：追加后升版为 `brief.v2.md` 等；派发时将当时版本快照进 `brief/`，报告记录 `T05 ← brief.v2`。
 4. **只追加不静默重写**；修改既有条目 MUST 标 `amended: <原因>`。
-5. **生效范围**：新版本只对尚未派发的任务生效，已派发任务不回改。
+5. **生效范围**：新版本仅对尚未派发的任务生效，已派发任务不回改。
 6. **冲突暂停**：追加内容与已派发任务语义冲突时，视为需求变更，MUST 置 `PAUSED` 并交用户裁决，MUST NOT 自动合并。
-7. **超限分支**：Brief 超 `max_chars` → MUST 回填 PRD 并提示把 Run 拆成两次，MUST NOT 继续追加。
+7. **超限分支**：Brief 超 `max_chars` → MUST 回填 PRD 并提示将 Run 拆成两次，MUST NOT 继续追加。
 
-**R-7.8 派发提示词结构**（每个子 agent 的提示词 MUST 按此顺序组装）：
+**R-7.8 派发提示词结构**（每个子 agent 的提示词 MUST 按以下顺序组装）：
 
 ```
+
 ## 全局（Brief 全文，逐字复用，禁止改写）
 <brief.v<n>.md 内容>
 
@@ -344,46 +353,48 @@ acceptance:               # 可机检或可人检的硬条件
 交付物 + Result Block 格式
 ```
 
-全局段置顶且逐字一致，使同批子 agent 的前缀完全相同（利于服务端前缀缓存）。
+全局段置顶且逐字一致，同批子 agent 共享完全相同的前缀，从而命中服务端前缀缓存。
 
-**R-7.9 上游输入注入**：下游任务 MUST 只获得上游的 `deliverables` 路径 + ≤200 字摘要，MUST NOT 注入上游产出全文；需要细节时由下游自行按行段 `read`。注入时 MUST 标注上游 `status`（`partial` 按 R-9.6 处理）。
+**R-7.9 上游输入注入**：下游任务仅接收上游的 `deliverables` 路径及 ≤200 字摘要，禁止注入上游产出全文。若需细节，下游自行按行段 `read`。注入时须标注上游 `status`，`partial` 按 R-9.6 处理。
 
-**R-7.10 reviewer 盲审**：`role=reviewer` 的 TaskSpec MUST NOT 注入被审任务的 `summary`、实现者自述或实现过程说明；只允许注入验收标准、产出文件路径与 diff。防止用被审对象的叙述定义审查标准。
+**R-7.10 reviewer 盲审**：`role=reviewer` 的 TaskSpec 严禁注入被审任务的 `summary`、实现者自述或实现过程说明，仅允许注入验收标准、产出文件路径与 diff。此规则旨在防止用被审对象的叙述定义审查标准。
 
 **R-7.11 structure.md 生成**（`structure.enabled=true` 时，DISPATCH 的必交前置产物）：
 
-1. **时机可判定**：设计接近完成 = PRD 已确认 **且** SPLIT 已完成（全部锚点被 TaskSpec 覆盖）。满足后 MUST 在首次派发前写出 `structure.md`；用户跳过确认直接要求实现时，同样 MUST 在首次派发前写。
-2. **作者**：主 agent 亲自定稿（设计意图只在它手里）。允许先派一个 `readonly` scout 把"现状结构"素材写到 `.harness/runs/<run_id>/structure.draft.md`（回 ≤200 字摘要 + 草稿路径），主 agent 负责合稿与"目标结构"。
-3. **必备章节**（可机检，缺任一即未完成）：① 一句话定位；② 入口与启动方式；③ 目录/文件 → 职责 映射表；④ 依赖方向（`A → B` 表示 A 依赖 B，标注禁止反向的边）；⑤ 关键不变量（改这里必须满足什么）；⑥ 已知的坑；⑦ 本次改动落点（PRD 锚点 → 文件）。
-4. **长度** ≤ `structure.max_lines`。原则：它是地图不是说明书，实现细节留在代码与 PRD。
+1. **时机可判定**：设计接近完成的标志是 PRD 已确认 **且** SPLIT 已完成——即全部锚点被 TaskSpec 覆盖。满足后 MUST 在首次派发前写出 `structure.md`；用户跳过确认直接要求实现时，同样 MUST 在首次派发前写。
+2. **作者**：主 agent 亲自定稿，设计意图只在它手里。可先派一个 `readonly` scout 把"现状结构"素材写到 `.harness/runs/<run_id>/structure.draft.md`（回 ≤200 字摘要 + 草稿路径），主 agent 负责合稿与"目标结构"。
+3. **必备章节**（可机检，缺任一即未完成）：① 一句话定位；② 入口与启动方式；③ 目录/文件 → 职责映射表；④ 依赖方向（`A → B` 表示 A 依赖 B，标注禁止反向的边）；⑤ 关键不变量（改这里必须满足什么）；⑥ 已知的坑；⑦ 本次改动落点（PRD 锚点 → 文件）。
+4. **长度** ≤ `structure.max_lines`。它是地图不是说明书，实现细节留在代码与 PRD。
 5. **写入权**：`structure.md` MUST 出现在所有 TaskSpec 的 `forbidden_paths` 中。唯一例外是显式标记 `updates_structure: true` 的文档类任务，其 diff 由主 agent 在 MERGE 时复核。
 
-**R-7.12 版本、位置与忽略**：项目根 `structure.md` 始终为最新；每次生成 MUST 同时在 `.harness/runs/<run_id>/structure.md` 留快照，并在文末维护 ≤5 行变更历史（日期 / run_id / 改了什么），随后记 `last_verified_at` 与 `verified_at_run`。跨 Run 只读最新根文件，不读历史快照。
+**R-7.12 版本、位置与忽略**：项目根 `structure.md` 始终保留最新版本。每次生成 MUST 同时在 `.harness/runs/<run_id>/structure.md` 写入快照，并在文末维护不超过 5 行的变更历史，每条记录包含日期、run_id 及变更内容，随后记 `last_verified_at` 与 `verified_at_run`。跨 Run 时只读最新根文件，不读历史快照。
 
-生成 `structure.md` 时 MUST 幂等确保项目根 `.gitignore` 含且仅含一行 `structure.md`：已有则不重复追加，只追加不重排既有内容。`.harness/` 的忽略由用户自行决定，插件 MUST NOT 代为添加。
+生成 `structure.md` 时，MUST 幂等保证项目根 `.gitignore` 有且仅有一行 `structure.md`——已存在则跳过，不存在才追加，且不得重排既有内容。`.harness/` 是否忽略由用户自行决定，插件 MUST NOT 代为添加。
 
-陈旧地图不得用于 review 判定：review 时若发现地图与代码不符（目录映射缺项、依赖边方向错、入口已变），MUST 先修 `structure.md` 并在变更历史里标注原因，MUST NOT 拿旧地图继续做 R-10.9 的局部判定。
+陈旧地图不得用于 review 判定。若发现地图与代码不符——目录映射缺项、依赖边方向错、入口已变——MUST 先修 `structure.md` 并在变更历史里标注原因，MUST NOT 拿旧地图继续做 R-10.9 的局部判定。
 
-**R-7.13 与 AGENTS.md 的分工**：宿主 `dsh-agent-instructions` 默认加载 `AGENTS.md` / `CLAUDE.md` 链（用户级 + 项目级，有字节预算、同名去重、`.local` 叠加），子 agent 同样受其约束。因此：① 分工——`AGENTS.md` 管"怎么干活"（编码约定、命令、风格），`structure.md` 管"代码怎么组织"（入口 / 职责 / 依赖 / 不变量）；② `structure.md` MUST 用「见 AGENTS.md §X」引用而不复述约定条款；③ 派发提示词 MUST NOT 复述 `AGENTS.md` 已含约束，只补任务特有内容；④ 两者冲突时以 `AGENTS.md` 为准，并在报告中列出冲突点；⑤ `subagent.md`（R-7.16）是给子 agent 的操作手册（命令、约定、坑、纪律），与 `structure.md` 分工：手册管"怎么在这栋楼里干活"，地图管"这栋楼长什么样"；优先级 `AGENTS.md` > `subagent.md` > `structure.md`。
+**R-7.13 与 AGENTS.md 的分工**：宿主 `dsh-agent-instructions` 默认加载 `AGENTS.md` / `CLAUDE.md` 链（用户级 + 项目级，有字节预算、同名去重、`.local` 叠加），子 agent 同样受其约束。分工如下：`AGENTS.md` 管"怎么干活"（编码约定、命令、风格），`structure.md` 管"代码怎么组织"（入口 / 职责 / 依赖 / 不变量）。`structure.md` MUST 用「见 AGENTS.md §X」引用，不复述约定条款。派发提示词 MUST NOT 复述 `AGENTS.md` 已含约束，只补任务特有内容。两者冲突时以 `AGENTS.md` 为准，并在报告中列出冲突点。`subagent.md`（R-7.16）是给子 agent 的操作手册（命令、约定、坑、纪律），与 `structure.md` 分工：手册管"怎么在这栋楼里干活"，地图管"这栋楼长什么样"。优先级 `AGENTS.md` > `subagent.md` > `structure.md`。
 
 **R-7.14 角色 → 推理档映射**（`role_model_map.enabled=true` 时生效）：
 
 1. 派发 MUST 按 `role_model_map` 生成 `agentOptions`：`reasoning`、`max_output_tokens`、可选 `model`。
-2. 默认只调推理档与输出上限，**默认不指定模型**（`model: {}`）——猜模型名比不猜更贵；要换模型必须在设置里显式填。默认输出上限：implementer 4000 / tester 2000 / writer 2000，researcher 与 reviewer 不设上限（质量优先）；上限只影响输出计费，不改变推理档。
-3. 提供方未声明对应能力时 MUST 忽略该项并记一行 `warn` 进报告，MUST NOT 因此失败，也 MUST NOT 静默换成默认档。
-4. 映射变更只影响新派发，不影响已派发任务（与 Brief 冻结同思路）。
+2. 默认只调推理档与输出上限，**默认不指定模型**（`model: {}`）——猜模型名反而更贵；要换模型必须在设置里显式填写。默认输出上限：implementer 4000 / tester 2000 / writer 2000，researcher 与 reviewer 不设上限（质量优先）。上限仅影响输出计费，不改变推理档。
+3. 提供方未声明对应能力时 MUST 忽略该项，记一行 `warn` 进报告；MUST NOT 因此失败，也 MUST NOT 静默回退到默认档。
+4. 映射变更只影响新派发，已派发任务不受影响（与 Brief 冻结同思路）。
 5. 本 map 的默认值在 `config.default.yaml`，运行时覆盖只认 profile 行 `config:`（v0.10 按实现修正：无设置页 UI，`.harness/config.yaml` 未实现），改后下次派发生效。
 
 **R-7.15 锚点覆盖矩阵**（`coverage.required=true` 时，SPLIT 出口必交）：
 
-1. 写 `state.json.anchors`：`{ "<anchor_id>": { "tasks": ["T01"], "status": "pending" } }`。与 R-10.3 的 PRD 回填 MUST 共用这一份数据，禁止两处各写一份。
-2. SPLIT 完成时任一锚点 `tasks` 为空 → SPLIT 未完成，MUST NOT 进 DISPATCH。
-3. MERGE 时按任务状态回写锚点：全 `done` → `done`；含 `partial` → `partial`；含 `failed` → `failed`。
+1. 写 `state.json.anchors`：`{ "<anchor_id>": { "tasks": ["T01"], "status": "pending" } }`。R-10.3 的 PRD 回填 MUST 共用同一份数据，禁止两处各维护一份。
+2. SPLIT 完成时，任一锚点 `tasks` 为空即判定未完成，MUST NOT 进入 DISPATCH。
+3. MERGE 按任务状态回写锚点：全 `done` → `done`；含 `partial` → `partial`；含 `failed` → `failed`。
 4. `report.md` 的锚点表 MUST 由它渲染，MUST NOT 手写。
 
-**R-7.16 subagent.md 操作手册**（`subagent_guide.enabled=true` 时，SPLIT 出口必交）：
+The input you provided is itself a single line — a document title, a conditional delivery note, and a trailing colon. There is no body text to rewrite.
 
-1. **时机与自动生成**：SPLIT 完成、首次派发前 MUST 检测项目根的 `subagent_guide.path`（默认 `subagent.md`）。不存在且 `auto_create=true` → 主 agent 依据事实生成 v1；不存在且 `auto_create=false` → 报 `PAUSED` 并请用户提供；存在 → 进入第 4 条复核。
+If you intended to submit a longer document for editing, please paste the full content. If you want me to expand on what this manual section should contain or how to structure it, let me know the context and I can draft or advise accordingly.
+
+1. **时机与自动生成**：SPLIT 完成、首次派发前，MUST 检测项目根的 `subagent_guide.path`（默认 `subagent.md`）。三种情况：不存在且 `auto_create=true`，主 agent 依据事实生成 v1；不存在且 `auto_create=false`，报 `PAUSED` 并请用户提供；已存在，进入第 4 条复核。
 2. **七节固定结构**（缺任一即未完成）：① 项目与运行环境（栈、版本、包管理器）② 命令表（test / build / lint / run，逐条可复制且**自带正确 cwd**）③ 代码约定（仅项目特有；通用规范写「见 AGENTS.md」）④ 测试要求（新增行为必须带测试、测试命令）⑤ 禁区（生成物、vendor、密钥、`structure.md` / `subagent.md` 自身）⑥ 常见坑（每条标来源 `代码事实:<path>` 或 `<run_id>`）⑦ 子 agent 纪律（`edit` 优先、只写 `owned_paths`、命令必须先 `cd` 到已声明目录、只回 Result Block）。
 3. **篇幅与出处**：≤ `max_lines`（默认 120 行）；每条事实 MUST 带出处，无出处者 MUST NOT 写入；MUST NOT 复述 `AGENTS.md` 已有的通用规范。
 4. **每次 Run 的复核（三条判据）**：① 命令/脚本变了（对比 `package.json` scripts 等代码事实）；② 目录或入口变了（对比 `structure.md`）；③ 出现新坑（上次 Run 的 failed 根因尚未收录）——任一命中 MUST 更新正文、`version + 1` 并追加一行变更历史；三条都不命中只刷新 `last_verified_at` 与 `verified_at_run`，MUST NOT 重写正文。
@@ -391,17 +402,25 @@ acceptance:               # 可机检或可人检的硬条件
 6. **派发时只传路径**：提示词 MUST 给出 `subagent.md` 路径并要求子 agent 先 `read` 再动手，MUST NOT 把全文粘进每个提示词（重复付费）；子 agent 读不到时按 Brief 继续并在 Result Block 记 `guide_read: false`。
 7. **陈旧禁止**：`last_verified_at` 不是本次 Run 且未完成第 4 条复核时，MUST NOT 用它做派发依据。
 
----
+The provided content is empty.
 
 ## 8. 阶段四 · DISPATCH：真并发派发
 
-**R-8.1 批量发起（硬指令）**：对当前所有 ready 的 TaskSpec（任务数 MUST ≤ `max_parallel`），在**同一 step 内一次性全部发出** `subagent` 调用。MUST NOT 逐个发起，MUST NOT 等前一个返回再发下一个。
+**R-8.1 批量发起（硬指令）**：当前所有 ready 的 TaskSpec（任务数 MUST ≤ `max_parallel`），必须在**同一 step 内一次性全部发出** `subagent` 调用。禁止逐个发起，禁止等前一个返回再发下一个。
 
-**R-8.2 单波上限**：任务数 MUST ≤ `max_parallel`；超过时 SPLIT 阶段 MUST 报错，要求减少任务数或由用户调高 `max_parallel`，MUST NOT 分波、排队或补位（多波是接力：既慢，又多付整轮上下文）。
+**R-8.2 单波上限**：任务数 MUST ≤ `max_parallel`。超限时，SPLIT 阶段 MUST 直接报错，要求减少任务数或由用户调高 `max_parallel`，MUST NOT 分波、排队或补位——多波意味着接力，既慢，又多付整轮上下文。
 
-**R-8.3 上下文注入**：dispatch 前 MUST 把 Brief 全文 + `inputs` 指向的内容（切片优先）注入子 agent 提示词，避免其自行全仓库检索；注入总量受 `max_input_chars` 约束。
+**R-8.3 上下文注入**：dispatch 前 MUST 将 Brief 全文与 `inputs` 指向的内容（切片优先）注入子 agent 提示词，避免其自行全仓库检索；注入总量受 `max_input_chars` 约束。
 
 **R-8.4 Sub Agent 契约**（写入 subagent 模板）：
+
+---
+
+这条规则定义 Sub Agent 的输入输出契约，需直接嵌入 subagent 模板，确保每次调用行为可预期、结果可校验。
+
+---
+
+如果你有具体的模板内容或更多上下文（比如这条契约要约束哪些字段、调用场景是什么），发过来我直接帮你落地到模板里。
 
 - 无对话权，MUST NOT 反问用户；
 - MUST NOT 写 `owned_paths` 之外的任何文件；
@@ -422,60 +441,68 @@ acceptance_check:
 
 - 遇到超出职责范围的信息缺口，MUST NOT 自行扩大范围；记入 `open_issues` 后按已知信息交付 `partial`。
 
-**R-8.5 结果块只读**：主 agent MUST 只消费 Result Block；MUST NOT 回读子 agent 的产出全文。例外仅两种：验收需要证据时按行段 `read`；`partial` 任务的缺口核实。
+**R-8.5 结果块只读**：主 agent 仅消费 Result Block，不得回读子 agent 产出全文。两种例外：验收需证据时按行段 `read`；`partial` 任务的缺口核实。
 
-**R-8.6 派发前置检查**（全过才允许发）：
+The user hasn't provided any source document to rewrite. They've only given a heading/title line: "**R-8.6 派发前置检查**（全过才允许发）：" which appears to be a section header meaning "R-8.6 Pre-dispatch check (all must pass before dispatching):"
 
-1. Brief 存在且通过 R-7.6 自检；
-2. `depends_on` 全为空、无依赖等待（R-7.3）；
+Could you provide the full document body that needs to be rewritten? I'll apply all the editing rules you specified — preserving facts, structure, placeholders, and so on — once I have the actual text to work with.
+
+1. Brief 存在，R-7.6 自检通过；
+2. `depends_on` 全空，无依赖等待（R-7.3）；
 3. 无 `PAUSED`；
 4. 当前 step 可发数量 > 0；
 5. 无 `owned_paths` 未决冲突；
-6. `structure.md` 存在且七章节齐全（R-7.11）；
+6. `structure.md` 存在，七章节齐全（R-7.11）；
 7. 锚点覆盖矩阵完整（R-7.15）；
-7.5 `subagent.md` 存在、本次 Run 已复核（或首次生成），且不在任何任务的 `owned_paths` 中；
+7.5 `subagent.md` 存在，本次 Run 已复核（或首次生成），且不在任何任务的 `owned_paths` 中；
 8. 派发预算未耗尽，或已获用户书面确认（R-8.7）；
-9. 核实子 agent 所需权限不超过父级。宿主拒绝、撤销或授权无法送达时，子 agent 不换工具、不重试、不自行提权，返回 `blocked` 并列出已有变更；主 agent 置 `PAUSED`、停新增派发并核对已有变更，不自动重派或代做受拒操作。仅在用户另行明确授权且确有必要时按宿主规则重新评估；
-10. 写权限声明有效：首行 `dsh-access-scope` 存在（或按配置省略）且集合 ⊆ `owned_paths` ∪ 本任务运行目录（R-8.8）。
+9. 子 agent 所需权限不超过父级。宿主拒绝、撤销或授权无法送达时，子 agent 不换工具、不重试、不自行提权，返回 `blocked` 并列出已有变更；主 agent 置 `PAUSED`、停新增派发并核对已有变更，不自动重派或代做受拒操作。仅在用户另行明确授权且确有必要时按宿主规则重新评估；
+10. 写权限声明有效：首行 `dsh-access-scope` 存在（或按配置省略），且集合 ⊆ `owned_paths` ∪ 本任务运行目录（R-8.8）。
 
-**R-8.7 派发预算与硬停**（`cost.budget.max_dispatches`）：
+The input appears to be only a section heading with a protected placeholder and no body text to rewrite. Could you provide the full paragraph or body content under this heading so I can rewrite it according to the requirements?
 
 1. **计数口径**：每次 `subagent` 调用计 1 次；重试、补位、`workflow` 变体内的每个 item 各计 1 次。计数 MUST 累进 `state.json.dispatches`，断点恢复后继续累加，MUST NOT 归零。
-2. 达到 `warn_ratio`（默认 0.8）时 MUST 在对话里报一次"已派发 n/N"，MUST NOT 打断在飞任务。
-3. 达到上限时 MUST 停止发起任何新派发（已发出的不中断），进入 `PAUSED` 并报账：任务数 / 派发次数 / 重试次数 / 各任务产出路径 / 当前预算。
+2. 达到 `warn_ratio`（默认 0.8）时 MUST 在对话中报告"已派发 n/N"，MUST NOT 打断在飞任务。
+3. 达到上限时 MUST 停止发起新派发（已发出的不中断），进入 `PAUSED` 并报账：任务数 / 派发次数 / 重试次数 / 各任务产出路径 / 当前预算。
 4. **继续必须人工确认**：确认后写入 `budget_extensions`（`added` / 时间 / 原因）再继续；MUST NOT 自行调高上限，MUST NOT 静默超发，MUST NOT 以"再试一次就成功"为由透支。
-5. 用户选择收尾 → 直接进 MERGE，未完成任务按 `partial` 交付并在报告列出。
+5. 用户选择收尾 → 直接进 MERGE，未完成任务按 `partial` 交付并在报告中列出。
 6. `max_dispatches` MUST ≥ 当前任务数；小于时 PLAN 阶段即报配置错误，MUST NOT 带病进入 DISPATCH。
-7. **小 Run 预算**：任务数 ≤5 时 MUST 把本次 Run 的 `max_dispatches` 显式降为 `min(任务数 + 1, 6)`（默认 6 对小 Run 不适用），并把生效值写入 `state.json.budget`；仍受第 4 条人工上调约束。
+7. **小 Run 预算**：任务数 ≤5 时 MUST 将本次 Run 的 `max_dispatches` 显式降为 `min(任务数 + 1, 6)`（默认 6 对小 Run 不适用），并将生效值写入 `state.json.budget`；仍受第 4 条人工上调约束。
 
 **R-8.8 逐任务写权限声明**（`dispatch.declare_scope`，默认 `true`）：
 
-1. **为什么存在**：宿主 `@deepseek-ai/dsh-subagent` 只把 `auto` / `danger-full-access` 两种预设转发给子会话（`lib/index.js:459-561`），其余父级预设到子会话即落回部署默认级别；`dsh-access-permission` 插件按"子会话继承最近祖先级别"修正了这一层。继承得到的是**整个会话**的宽度，而一个任务是按 `owned_paths` 切的，所以派发时还要把任务自己的写范围一起交给宿主。
-2. **形态**：派发提示词**第一行** MUST 为 `<!-- dsh-access-scope: {"write":["<path>",…]} -->`；JSON 内路径为工作区相对路径，目录以 `/` 结尾。它是 HTML 注释，对被派发模型是说明，对 `dsh-access-permission` 的 `delegatedWriteScope` 是机读契约。
+---
+
+原文内容似乎不完整，仅有标题行。请提供需要重写的完整正文内容，我会按照要求进行处理。
+
+1. **为什么存在**：宿主 `@deepseek-ai/dsh-subagent` 仅将 `auto` / `danger-full-access` 两种预设转发给子会话（`lib/index.js:459-561`），其余父级预设到达子会话后落回部署默认级别。`dsh-access-permission` 插件按"子会话继承最近祖先级别"修正了这一缺口。继承得到的是**整个会话**的宽度，而任务按 `owned_paths` 切分，派发时须把任务自身的写范围一并交给宿主。
+2. **形态**：派发提示词**第一行** MUST 为 `<!-- dsh-access-scope: {"write":["<path>",…]} -->`；JSON 内路径为工作区相对路径，目录以 `/` 结尾。该行是 HTML 注释——对被派发模型是说明，对 `dsh-access-permission` 的 `delegatedWriteScope` 是机读契约。
 3. **取值范围**：`write` 集合 MUST 等于 `owned_paths` ∪ `.harness/runs/<run_id>/<task_id>/`，MUST NOT 含 `forbidden_paths`、`structure.md`（除 `updates_structure: true`）或工作区外路径；reviewer / researcher / writer MUST 只声明自己的产出目录。
-4. **语义**：只约束写。越界写在子会话内直接拒绝（`[access: 越界写入]`，不弹授权框，因为范围已在拆分时确认）；读仍按继承的级别。未装该插件时该行无害。
-5. **前置检查**：R-8.6 第 10 项校验该行存在（或按配置省略）且集合不越界；缺失时 MUST 补写后再发，MUST NOT 以"模型会自己守规矩"为由跳过。
+4. **语义**：只约束写。越界写在子会话内直接拒绝（`[access: 越界写入]`，不弹授权框——范围已在拆分时确认）；读仍按继承的级别。未装该插件时该行无害。
+5. **前置检查**：R-8.6 第 10 项校验该行存在（或按配置省略）且集合不越界；缺失时 MUST 补写后再发，不得以"模型会自己守规矩"为由跳过。
 6. `declare_scope: false` 时派发不带该行，子会话按继承级别执行；Report MUST 记 `scope_declared: false`。
-7. **需要运行命令的任务**（测试、构建、脚本）：提示词 MUST 要求以 `cd <已声明目录> && <命令>` 的形式执行，或在 `write` 中声明项目目录——不透明命令（`node x.mjs`、`python -c …`）由宿主按其自身 `cd` 到达的目录判定写范围；从工作区根直接运行会被判越界。参数中的 URL（`file:///…`、`https://…`）不视为路径，无需转义。
+7. **需要运行命令的任务**（测试、构建、脚本）：提示词 MUST 要求以 `cd <已声明目录> && <命令>` 的形式执行，或在 `write` 中声明项目目录。不透明命令（`node x.mjs`、`python -c …`）由宿主按其自身 `cd` 到达的目录判定写范围；从工作区根直接运行会被判越界。参数中的 URL（`file:///…`、`https://…`）不视为路径，无需转义。
 8. **声明粒度**：`write` 条目 SHOULD 用目录而非单个文件。只声明单文件时，`cd` 进入其父目录、`node`/`python` 执行的目标目录都不被覆盖，会被判越界（实测：声明 `rc/src/slow.js` 后 `cd rc/src` 被拒；改声明 `rc/src/` 通过）。单文件任务也 MUST 声明其父目录。
 
----
+The user wants me to rewrite the document body according to strict rules. But they haven't provided any document to rewrite - they just sent "---" which appears to be a document separator or an empty document.
+
+Let me ask them to provide the actual document content they want me to rewrite.您好，您似乎只发送了一个分隔符 `---`，没有附上需要重写的文档正文。
+
+请把需要处理的文档内容发给我，我会按照您的要求（保留事实/结构/占位符、去除套话、调整节奏等）进行重写。
 
 ## 9. 失败与重试
 
-**R-9.1** 超时或崩溃：自动重试 ≤ `task_retry` 次；重试 MUST 注入上次失败点 + ≤300 字错误摘要，MUST NOT 重发全量 `inputs`。
+**R-9.1** 超时或崩溃时，自动重试次数不超过 `task_retry` 次。重试 MUST 从上次失败点注入恢复，附带 ≤300 字错误摘要，MUST NOT 重发全量 `inputs`。
 
-**R-9.2** 重试仍失败 → 标 `failed`，MUST NOT 阻塞同批其他任务。
+**R-9.2** 重试仍失败 → 标记 `failed`，MUST NOT 阻塞同批其他任务。
 
-**R-9.3** 全部任务结束后，若 `failed` 任务数 ≤ `floor(总数 × 0.2)` 且单点可补，orchestrator 可亲自串行补做，并在报告中明确标注「主 agent 代执行」。
+**R-9.3** 全部任务结束后，若 `failed` 任务数 ≤ `floor(总数 × 0.2)` 且单点可补，orchestrator 可亲自串行补做，报告中须明确标注「主 agent 代执行」。
 
 **R-9.4** `acceptance` 任一未通过 → 视同 `failed` 处理。
 
-**R-9.5** `partial` 任务保留产出，状态与 `open_issues` 一并进入报告。
+**R-9.5** `partial` 任务保留产出，状态与 `open_issues` 一并写入报告。
 
-**R-9.6** `partial` 产出作为下游输入时，MUST 在该下游 TaskSpec 注入时标注「输入不完整：<缺口>」，并在报告中记录该传播链。
-
----
+**R-9.6** `partial` 产出作为下游输入时，MUST 在对应下游 TaskSpec 注入时标注「输入不完整：<缺口>」，并在报告中记录该传播链。
 
 ## 10. MERGE、review 与交付
 
@@ -533,43 +560,43 @@ dsh-subagent-kerze/
 
 **R-11.1** `index.js` 职责边界（超出即违规）：读 `rules/orchestrator.core.md` 注册为高优先级系统提示段（order 稳定、内容不含每次变化的变量）；读 `rules/*.rules.md` 与 `rules/subagent.template.md` 注册为内嵌技能（技能名见 R-11.4）；声明 CONFIG schema。MUST NOT 含编排逻辑、MUST NOT 读写业务文件。
 
-**R-11.2** 常驻骨架 MUST 只放：触发判定、状态机、命令词、阶段出口条件、禁止事项。完整阶段细则一律放技能，避免污染所有会话的上下文。
+**R-11.2** 常驻骨架只放触发判定、状态机、命令词、阶段出口条件和禁止事项。完整阶段细则一律放技能，避免污染所有会话的上下文。
 
-**R-11.3** 骨架与技能 MUST NOT 存在重复条款；骨架只保留"不加载技能就会做错"的内容。
+**R-11.3** 骨架与技能之间不得存在重复条款；骨架只保留"不加载技能就会做错"的内容。
 
-**R-11.4** 注册到宿主的技能名 MUST 统一为 `subagent-orchestration-<phase>`（`plan` / `split` / `subagent` / `merge`），避免与已装插件的技能重名互覆；磁盘路径不受此约束。技能描述 MUST 写明触发时机，`modelInvocable` 与 `userInvocable` 均开。
+**R-11.4** 注册到宿主的技能名统一为 `subagent-orchestration-<phase>`（`plan` / `split` / `subagent` / `merge`），避免与已装插件的技能重名互覆；磁盘路径不受此约束。技能描述须写明触发时机，`modelInvocable` 与 `userInvocable` 均开。
 
 ---
 
 ## 12. 自检清单（产出后逐条核对）
 
-- [ ] 每个阶段都有明确的入口条件与退出条件
-- [ ] 没有任何规则依赖"模型自行判断"而无法判定
-- [ ] 真并发被写成"同一 step 内批量发起"的硬指令，而非建议
-- [ ] 派发使用真实工具形态（`subagent` + `backgroundMode: one-shot` + `run_in_background` + 批量回收）
-- [ ] 每个 sub agent 的写权限被 `owned_paths` 明确圈定，且 MERGE 有越界检测
-- [ ] 失败、超时、部分完成三条分支都有明确落点
-- [ ] 两档 `confirm_mode` 都能独立跑通且不跳态
-- [ ] 依赖不是默认项，默认是一波全并发
-- [ ] Brief 字段齐全、有出处、有对账、有版本、有水位线
-- [ ] 派发提示词自包含（子 agent 无需回看对话即可完成）
-- [ ] 主 agent 只读 Result Block，有例外条款
-- [ ] reviewer 看不到被审任务的 summary 与自述（盲审）
-- [ ] 验收有主 agent 抽检，不单凭子 agent 自检
+- [ ] 每阶段入口条件与退出条件明确
+- [ ] 不存在依赖"模型自行判断"的模糊规则
+- [ ] 真并发写死为"同一 step 内批量发起"的硬指令，不是建议
+- [ ] 派发走真实工具形态（`subagent` + `backgroundMode: one-shot` + `run_in_background` + 批量回收）
+- [ ] 每个 sub agent 的写权限由 `owned_paths` 明确圈定，MERGE 含越界检测
+- [ ] 失败、超时、部分完成三条分支各有明确落点
+- [ ] 两档 `confirm_mode` 均可独立跑通，不跳态
+- [ ] 依赖非默认项，默认一波全并发
+- [ ] Brief 字段齐全，有出处、对账、版本、水位线
+- [ ] 派发提示词自包含，子 agent 无需回看对话即可执行
+- [ ] 主 agent 只读 Result Block，例外条款已写明
+- [ ] reviewer 盲审：看不到被审任务的 summary 与自述
+- [ ] 验收由主 agent 抽检，不单凭子 agent 自检
 - [ ] Run 锁落文件，跨会话可见
-- [ ] 输入切片语法在 schema 与注入逻辑两处一致
+- [ ] 输入切片语法在 schema 与注入逻辑两处保持一致
 - [ ] 技能名带统一前缀，不与已装插件冲突
-- [ ] 触发只因并行收益：≥12 文件或 ≥4 模块，且能拆出 ≥3 个互不依赖任务；不为角色多样性触发
-- [ ] 无依赖、无多波、无接力：任务数 ≤ `max_parallel`，全部在同一步发出；没有 reviewer 等 implementer 的接力任务
+- [ ] 触发条件仅限并行收益：≥12 文件或 ≥4 模块，且能拆出 ≥3 个互不依赖任务；不因角色多样性触发
+- [ ] 无依赖、无多波、无接力：任务数 ≤ `max_parallel`，全部在同一步发出；不存在 reviewer 等 implementer 的接力任务
 - [ ] 角色池是执行形态目录，默认 implementer；派生角色自带职责 / 验收 / 交付三件套
 - [ ] 报告正文不贴进对话，只给结论与路径
 - [ ] 20% 门限向下取整，边界值有断言
 - [ ] 子会话权限来源可解释（父级级别继承 + 首行写范围声明），越界写有断言
 - [ ] structure.md 七章节齐全、≤ `structure.max_lines`、首次派发前生成
 - [ ] structure.md 已幂等写入 .gitignore；`.harness/` 未被插件改动
-- [ ] 派发提示词未复述 AGENTS.md 已有约束
+- [ ] 派发提示词不复述 AGENTS.md 已有约束
 - [ ] 五要素缺项才问、问数 ≤3、答案进了 PRD「已澄清」并按 R-7.6 字段落进 Brief
-- [ ] role_model_map 默认只调推理档；能力缺失记 warn 不静默、不失败
+- [ ] role_model_map 默认只调推理档；能力缺失记 warn，不静默、不失败
 - [ ] anchors 与 PRD 回填同源；空锚点确实挡住了 DISPATCH
 - [ ] 派发计数累进 state.json，超预算硬停且未自行调高上限
 - [ ] 全部 TaskSpec 都把 structure.md 列进 forbidden_paths
@@ -585,14 +612,12 @@ dsh-subagent-kerze/
 - [ ] 默认和旧版开启覆盖都不注册清理定时器；无安全删除契约时主会话和所有子会话都保留
 - [ ] 所有规则编号化，可被后续修订精确引用
 
----
-
 ## 13. 风格要求
 
-- 用祈使句写规则：`MUST` / `MUST NOT` / `SHOULD`，不要散文式描述。
-- 规则编号化，便于引用与迭代。
-- 中文书写，代码 / schema / 字段名保持英文。
-- 不写业务实现代码；需要宿主能力时写成「宿主前置依赖」。
+- 规则以祈使句表述：`MUST` / `MUST NOT` / `SHOULD`，禁止散文式描述。
+- 每条规则须编号，便于引用与迭代。
+- 正文使用中文；代码、schema、字段名保持英文。
+- 不写业务实现代码；依赖宿主能力时，标注为「宿主前置依赖」。
 
 ---
 
@@ -614,11 +639,11 @@ dsh-subagent-kerze/
 | 12 | 按角色分层输出上限 | 让实现/测试/文档角色的输出有硬顶 | R-7.14 |
 | 13 | 单波发出，禁止分波与接力 | 每多一波就多一轮主 agent 往返与上下文重建 | R-7.3 / R-8.2 |
 
-**R-14.1** 常驻骨架目标 ≤ 1200 token / 请求；技能单次加载 ≤ 2500 token。
+**R-14.1** 常驻骨架每请求 ≤ 1200 token；技能单次加载 ≤ 2500 token。
 
-**R-14.2** 小任务（同时低于配置的文件和模块阈值），或本质串行的任务链MUST 不启用本插件，避免编排开销大于并行收益（R-5.1）；并行度 `max_parallel` < 3 或任务数 < 3 同样不编排。
+**R-14.2** 小任务（文件和模块数均低于配置阈值）或本质串行的任务链，MUST 跳过本插件——编排开销一旦超过并行收益就得不偿失（R-5.1）。并行度 `max_parallel` < 3 或任务数 < 3 时，同样不做编排。
 
-**R-14.3** 返工是最大成本项；R-7.2 的"一次调用内完成"是硬约束，不是建议。
+**R-14.3** 返工是最大的成本项。R-7.2 要求"一次调用内完成"，这是硬约束，不是建议。
 
 ---
 
@@ -785,7 +810,6 @@ dsh-subagent-kerze/
 | §12 | 自检补：设置页可保存且即时生效、清理只动 `origin: subagent` 且跳过活跃会话 | 与 §12 其他项同标准 |
 | §4 | 设置页补一级选项卡 `settings.section`（id `subagent-orchestration`，order 12），与行 `plugins.row.config` 并存 | 用户要求「和设置内其他选项卡平级」 |
 
-
 ### v0.16 补充（触发只为并行加速）
 
 | 位置 | 变更 | 原因 |
@@ -811,20 +835,20 @@ dsh-subagent-kerze/
 
 ### v0.17.0-alpha 补充（条件性模型配置与效率边界）
 
-- `child_model` 为期望目标 `{provider:'', model:'', reasoning_effort:'inherit'}`；provider/model 成对、只允许安全 ID 字符；无效时整组回退并报警。设置页保存不等于子请求已采用。
-- 在新会话的原生 `subagent` 工具**公开并授权** provider/model/reasoning_effort 参数时，主 agent 才能逐次用真实参数传入，并以实际回执核验 effective；否则阻断、说明不支持、请用户选择继承或启用授权新会话。禁止提示词假冒 agentOptions、并发时改全局选路。旧 `role_model_map` 尚未绑定工具，保持兼容但不可宣称生效。
+- `child_model` 为期望目标 `{provider:'', model:'', reasoning_effort:'inherit'}`；provider/model 必须成对出现，且只允许安全 ID 字符。校验失败时整组回退并报警。注意：设置页保存成功不代表子请求已实际采用该配置。
+- 只有在新会话中原生 `subagent` 工具**公开并授权** provider/model/reasoning_effort 参数时，主 agent 才能逐次传入真实参数，并以实际回执核验 effective。否则应阻断、说明不支持，请用户选择继承或启用授权新会话。禁止通过提示词假冒 agentOptions，也禁止并发时改全局选路。旧 `role_model_map` 尚未绑定工具，保持兼容但不可宣称生效。
 - 仅要文档/方案走 `plan_only`，不自动派发；串行依赖链直接执行。`blocked` 不自动重试；恢复需先核对存活子会话、已有产物与外部副作用，再决定是否重试；正常结果只读 Result Block 与按需证据。
 - 1.7.0-alpha.0 尚缺宿主运行态模型回执、角色级隔离/自动 effective 采集、真实成对基准；这些是发布门槛，不得从单测通过推断已省成本或加速。实施细节见工作区 `.harness/prd/dsh-subagent-efficiency-design.md`。
 
 ### v0.17.0-alpha.1 补充（状态纯函数，不是运行态）
 
-- `run-state.js` 暴露 schema_version 2 的 Run 状态纯函数：预留 dispatch 预算/并发槽位、`tasks[].assignments[]` 追加历史、乐观 `expectedRevision`、按 dispatchKey/agentId/receiptId 去重、blocked 不自动重试；failed/partial 仅显式批准后重新预留。缺失的 effective_execution 与 usage 存 null，不伪造回执。
-- 该模块尚未绑定原生派发、没有单写者/原子持久化/崩溃恢复，费用没有流式记账。设计 A5/A6 的可靠运行态与实际模型路由、效率基准继续为未完成门槛；27 项单测仅验证纯状态逻辑。
+- `run-state.js` 暴露 schema_version 2 的 Run 状态纯函数：预留 dispatch 预算与并发槽位、`tasks[].assignments[]` 追加历史、乐观 `expectedRevision`、按 dispatchKey/agentId/receiptId 去重，blocked 不自动重试；failed/partial 仅在显式批准后才重新预留。缺失的 effective_execution 与 usage 存 null，不伪造回执。
+- 该模块尚未绑定原生派发，没有单写者、原子持久化与崩溃恢复，费用也没有流式记账。设计 A5/A6 的可靠运行态、实际模型路由与效率基准仍是未完成门槛；27 项单测仅验证纯状态逻辑。
 
 ### v0.17.0-alpha.2 补充（离线基准汇总，不是实测）
 
-- `scripts/compare-runs.mjs` 接收 direct/v1.6.2/candidate 三变体的每类三次真实成对记录；八类案例、至少三类可并行案例、相同模型/思考/工作树/环境/缓存、质量通过及全部实际指标是目标判定前置条件。实际成本、墙钟与父输入缺失保持 unknown，不以单测夹具伪装实测；中位数门槛 15%/20%/25% 见设计 §7.2。
-- 采集格式与复核要求见 `docs/benchmark-protocol.md`；运行态模型回执、真实价格/用量数据、人工复核和正式发布仍未完成。32 项静态测试不能替代运行态验收。
+- `scripts/compare-runs.mjs` 接收 direct/v1.6.2/candidate 三变体的每类三次真实成对记录。八类案例齐备、至少三类可并行、模型/思考/工作树/环境/缓存一致、质量通过且全部实际指标到位，这些是目标判定的前置条件。实际成本、墙钟与父输入缺失时保持 unknown，不以单测夹具伪装实测；中位数门槛 15%/20%/25% 见设计 §7.2。
+- 采集格式与复核要求见 `docs/benchmark-protocol.md`。运行态模型回执、真实价格/用量数据、人工复核和正式发布仍未完成，32 项静态测试不能替代运行态验收。
 
 ### v0.17.0-alpha.3 补充（未启动的尝试不得伪造完成）
 
@@ -832,17 +856,17 @@ dsh-subagent-kerze/
 
 ### v0.17.0-alpha.4 补充（设置页面重组）
 
-- 显示名为「subagent 设置」；namespace/slot id `subagent-orchestration`、order 12、row key 和 loader id 保持兼容。首页只含子模型与清理六字段，具体编排二级页以触发与派发、预算与输入、文档与验收三组展示其余十六字段；两个入口共用控制器和 SettingsShell。
-- 页内导航不得丢草稿；保存仅 set 当前页 dirty 路径。恢复显式确认后仅 unset 本页公开路径，保留另一页、隐藏配置及宿主 allowlist；读回继承值，不伪称源码默认。外部 revision 变更保留草稿并暂停提交；载入最新或明确复核后再允许提交。失败保留草稿，并防止重复提交。
-- 维持原字段范围、成对模型 ID 校验与 inherit 省略语义；Flash medium 历史值保留可见但阻止提交该组合，不增加新推理档或动态模型目录。不改调度器、状态持久化与硬费用预算。
-- 固定两文件构建图生成经典 lazy factory，./client 导出构建产物。42 项静态测试不替代真实 GUI 视觉和动作验收；部署当前要求重启原进程并刷新。验收记录见 [settings-verification](<docs/settings-verification.md>)。
+- 显示名「subagent 设置」，namespace/slot id `subagent-orchestration`、order 12、row key 和 loader id 均保持兼容。首页承载子模型与清理六字段；其余十六字段按触发与派发、预算与输入、文档与验收三组编排进二级页。两个入口共用控制器和 SettingsShell。
+- 页内导航不丢草稿，保存仅 set 当前页 dirty 路径。恢复须显式确认，确认后仅 unset 本页公开路径，另一页、隐藏配置及宿主 allowlist 不受影响；读回继承值，不伪称源码默认。外部 revision 变更时保留草稿并暂停提交，载入最新或明确复核后方可恢复提交。失败同样保留草稿，并阻止重复提交。
+- 字段范围、成对模型 ID 校验与 inherit 省略语义不变。Flash medium 历史值保留可见，但阻止提交该组合；不增加新推理档或动态模型目录。调度器、状态持久化与硬费用预算均不改动。
+- 固定两文件构建图，生成经典 lazy factory，./client 导出构建产物。42 项静态测试不替代真实 GUI 视觉与动作验收；部署当前要求重启原进程并刷新。验收记录见 [settings-verification](<docs/settings-verification.md>)。
 
 ### v0.17.0-alpha.5 补充（覆盖 alpha.4 的静态目录边界）
 
-- 用户要求自动选择提供方、联动模型并按模型能力选择思考强度。复用已有 `remote.session.modelCatalog()`，从 groups/models/reasoning.efforts 生成下拉框；继承始终表示省略参数，只有模型声明支持才显示 max，不按名称猜测能力。模型目录不等于子代理 allowlist。
-- 切换提供方清空旧模型并恢复继承思考档；加载/刷新不改现有草稿。空目录、远程失败、部分失败及历史不支持值须显示；历史值保留但不能提交无效路由。刷新使用 generation 防旧响应覆盖，提交前读取当前目录再次验证。
-- normalizeConfig 不再将安全的 max/off/其他宿主档位 ID 丢弃；此处只做安全标识与成对路由校验，实际能力仍由宿主派发检查。无思考能力的模型只允许继承。
-- 45 项静态测试通过，包含 max 保存、防静默回退、能力联动、非思考模型、失败与过期响应。真实浏览器与子请求回执验收不以单测代替；不扩展调度、预算或 allowlist。
+- 用户需要系统自动选择提供方、联动模型，并按模型能力匹配思考强度。复用已有 `remote.session.modelCatalog()`，从 groups/models/reasoning.efforts 生成下拉框；"继承"始终表示省略参数，仅当模型声明支持时才显示 max，不按名称猜测能力。模型目录不等同于子代理 allowlist。
+- 切换提供方时清空旧模型并恢复继承思考档；加载或刷新不改动现有草稿。空目录、远程失败、部分失败及历史不支持值均须展示；历史值保留但不可提交无效路由。刷新通过 generation 机制防止旧响应覆盖新数据，提交前读取当前目录再次验证。
+- normalizeConfig 不再丢弃安全的 max/off/其他宿主档位 ID；此处仅做安全标识与成对路由校验，实际能力仍由宿主派发检查。无思考能力的模型只允许继承。
+- 45 项静态测试全部通过，覆盖 max 保存、防静默回退、能力联动、非思考模型、失败与过期响应等场景。真实浏览器与子请求回执验收不以单测替代；不扩展调度、预算或 allowlist。
 
 ### v0.17.0-alpha.6 补充（激活容错，覆盖 alpha.5 的失败面）
 
@@ -854,20 +878,21 @@ dsh-subagent-kerze/
 
 ### v0.17.0-alpha.7 补充（真实根因：读嵌套服务须注入根服务）
 
-- alpha.6 的页面红框回传确凿错误：`remote.session service: Error: cannot get property "remote" without inject`。Cordis 的 `inject` 中声明 `remote.session` 只保证该路径可用，**不代表 `ctx.remote` 可读**；读取未注入的根服务会抛错，`apply` 失败即表现为 Web boot 的 `<id>: failed`。
+- alpha.6 页面红框已确认是真实错误：`remote.session service: Error: cannot get property "remote" without inject`。Cordis 的 `inject` 中声明 `remote.session` 仅保证该路径可用，**不代表 `ctx.remote` 可读**；读取未注入的根服务会抛错，`apply` 失败即表现为 Web boot 的 `<id>: failed`。
 - 修正：`inject` 改为根服务 `['slots','configForms','locale','remote']`；`remote.session` 惰性解析（页面打开/刷新时再读），缺失时回退 `ctx.get('remote.session')`，两者都无则模型目录降级为「宿主未提供模型目录」，不阻塞激活。
 - 其余容错保持不变：`configForms.get`、两层 slot 注册、locale 注册与 `bind` 逐步 `try/catch`，失败写入 `[data-dsh-subagent-error]` 红框并 `console.error`。
 - 测试的 mock ctx 改为严格 Proxy，像真实 Cordis 一样拒绝未声明根服务的属性读取，并断言 `inject` 含 `remote`；48 项静态测试通过。真实浏览器验收仍待重启后复核。
 
 ### v0.17.0-alpha.8 补充（根服务与嵌套路径分别设闸）
 
-- alpha.7 重启后页面可渲染，但模型目录报 `unavailable: cannot get property "remote.session" without inject`：Cordis 的 `inject` 校验对**根服务**与**嵌套路径**分别生效——`remote` 只放行 `ctx.remote`，读 `ctx.remote.session` 还需 `remote.session` 在同一 `inject` 列表里。`@deepseek-ai/dsh-client-ui-model-selection` 的 `inject` 同时含两项，与之一致。
+- alpha.7 重启后页面可渲染，但模型目录报 `unavailable: cannot get property "remote.session" without inject`。Cordis 的 `inject` 校验对**根服务**与**嵌套路径**分别生效——`remote` 只放行 `ctx.remote`，读 `ctx.remote.session` 还需 `remote.session` 在同一 `inject` 列表里。`@deepseek-ai/dsh-client-ui-model-selection` 的 `inject` 同时含两项，与之一致。
 - `inject` 定为 `['slots','configForms','locale','remote','remote.session']`；`readSession()` 先试 `ctx.remote?.session`（异常吞掉），再回退无闸的 `ctx.get('remote.session')`，两者皆无才让模型目录返回 `unavailable`，不阻塞激活与页面渲染。
 - 测试的严格 inject 代理扩展到嵌套路径：`property === 'remote'` 时返回子代理，读 `session` 要求 `inject` 含 `remote.session`，与真实行为一致；并断言 `remote` 与 `remote.session` 均在 `inject` 中。
-- 48 项静态测试通过；真实浏览器验收仍必须重启进程后刷新（宿主在激活时缓存 client bundle 字节）。
+- 48 项静态测试通过；真实浏览器验收仍须重启进程后刷新（宿主在激活时缓存 client bundle 字节）。
 
 ### v0.17.0-alpha.9 补充（基准采集与自动子路由）
 
-- 新增 `scripts/collect-metrics.py`：读多帧 zstd 会话日志（`ZSTD_findFrameCompressedSize` 逐帧解，Node 原生只能解首帧）与 `storages/cost-meter/ledger.json` 的 `days[date].sessions[]`（逐会话 `cost`/`costCny`，`days[date]` 本身只有聚合），产出 `compare-runs.mjs` 的记录。父输入只统计父会话；子会话只进总成本与 `evidence.all_*`。缺日志、缺台账行、父会话混用路由一律退出码 2，不估算、不填零。
-- 自动子路由的宿主边界：`tool-subagent` 只出现在 agent preset 内部（profile 层 214 条 entry 无此 row），而 patch 对现有 row 的 `config` 是整体替换、不深合并，未匹配 target 仅告警跳过；`ToolGuard` 只能否决不能改写参数。因此「自动路由」只能在 preset 内的 `tool-subagent` row 上配 `agentOptions`，且该值是**最低优先级默认**，逐次显式参数仍覆盖，`assertAllowedModelSelection` / `preflightChildLlmRoute` 仍会校验会话 allowlist 与提供方能力。
-- 本机已只对 `preset-standard` 的 `tool-subagent` 增加 `agentOptions: {provider: deepseek-official, model: deepseek-flash, reasoningEffort: max}`，`tool-subagent-fork` 保持继承；经 `--dump-config` 确认组合树只有一处该配置。preset 在会话创建时挂载，故需重启并对新会话生效。
+- 新增 `scripts/collect-metrics.py`：读取多帧 zstd 会话日志（`ZSTD_findFrameCompressedSize` 逐帧解压，Node 原生仅处理首帧）及 `storages/cost-meter/ledger.json` 的 `days[date].sessions[]`（逐会话 `cost`/`costCny`，`days[date]` 仅提供聚合），输出 `compare-runs.mjs` 记录。父输入仅统计父会话；子会话只计入总成本与 `evidence.all_*`。日志缺失、台账行缺失、父会话混用路由，一律退出码 2——不估算，不填零。
+- 自动子路由受宿主边界约束：`tool-subagent` 仅存在于 agent preset 内部（profile 层 214 条 entry 无此 row），而 patch 对已有 row 的 `config` 是整体替换、不做深合并，未命中 target 只告警跳过；`ToolGuard` 能否决但不能改写参数。所以「自动路由」只能在 preset 内 `tool-subagent` row 上配 `agentOptions`，且该值是**最低优先级默认**——逐次显式参数仍可覆盖，`assertAllowedModelSelection` / `preflightChildLlmRoute` 照常校验会话 allowlist 与提供方能力。
+- 本机仅对 `preset-standard` 的 `tool-subagent` 增加了 `agentOptions: {provider: deepseek-official, model: deepseek-flash, reasoningEffort: max}`，`tool-subagent-fork` 保持继承。经 `--dump-config` 确认，组合树中该配置仅一处。preset 在会话创建时挂载，改动需重启后对新会话生效。
+

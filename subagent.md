@@ -1,15 +1,14 @@
-# subagent.md — dsh-subagent-kerze 子 agent 操作手册
+# 文档重写：版本信息与来源说明
 
-version: 7
-last_verified_at: 2026-11-26
-verified_at_run: 文档维护与源码自检（非编排 Run）
-sources: package.json、rules/、spec.md、test/
+当前版本为 7，最近一次验证时间是 2026-11-26。验证发生在文档维护与源码自检阶段，并非编排 Run。
+
+验证所依据的来源包括：`package.json`、`rules/` 目录、`spec.md` 以及 `test/` 目录。
 
 ## 1. 项目与运行环境
 
-- 包管理器：**无依赖**，不需要 `npm install`；本机 npm 随 Node 提供。（代码事实：package.json 无 dependencies）
-- Node ≥22（`engines.node: ">=22"`）；ESM（`"type": "module"`）。
-- 安装方式是 harness 的 `plugin_manager install_bundle`（link 到本目录），不是 npm 发布。（代码事实：README 安装节）
+- 包管理器：**零依赖**，无需 `npm install`；npm 随 Node 自带即可。（代码事实：package.json 无 dependencies）
+- 要求 Node ≥22（`engines.node: ">=22"`），采用 ESM（`"type": "module"`）。
+- 安装走 harness 的 `plugin_manager install_bundle`（link 到本目录），不走 npm 发布。（代码事实：README 安装节）
 
 ## 2. 命令表（每条自带 cwd）
 
@@ -23,14 +22,14 @@ node --check index.js
 node scripts/check-rules-size.mjs
 ```
 
-MUST 用 `npm run check`，不要只跑 `npm test`——体积守门与语法检查同样会挡住坏提交。
+必须用 `npm run check`，别只跑 `npm test`——体积守门和语法检查缺一不可，少了任何一项都可能让坏提交溜进去。
 
 ## 3. 项目特有约定
 
-- `spec.md` 是需求事实源；改行为 MUST 同步规则、README、CHANGELOG、`spec.md §15` 与版本号（SemVer）。
-- 规则文件 `rules/*.md` 有字符预算（`scripts/check-rules-size.mjs`），新增条款前先看余量；core 预算 2100。
-- 不新增模型可见工具；可选 `/subagent-check` 是人类命令，不能当作授权、派发或恢复入口。（代码事实：index.js、host-preflight.js）
-- 通用编码规范见 `AGENTS.md`，本手册不复述。
+- `spec.md` 是需求事实源；行为变更 MUST 同步更新规则、README、CHANGELOG、`spec.md §15` 及版本号（SemVer）。
+- 规则文件 `rules/*.md` 有字符预算（`scripts/check-rules-size.mjs`），新增条款前先确认余量；core 预算 2100。
+- 不新增模型可见工具；`/subagent-check` 仅供人类使用，不得作为授权、派发或恢复入口。（代码事实：index.js、host-preflight.js）
+- 通用编码规范见 `AGENTS.md`，本手册不再复述。
 
 ## 4. 测试要求
 
@@ -40,22 +39,22 @@ MUST 用 `npm run check`，不要只跑 `npm test`——体积守门与语法检
 
 ## 5. 禁区
 
-- 不改 `docs/evidence/**`（历史 Run 证据，只读）。
-- 不改 `spec.v0.1`（`docs/spec-v0.1.md`，历史原稿）。
-- 不写 `.harness/`（运行产物）、不创建 `node_modules`。
-- 不手动改 profile 的 `package.json` / `cordis.patch.yml`（由 plugin_manager 管理）。
+- `docs/evidence/**` 是历史 Run 证据，只读，不得修改。
+- `spec.v0.1`（`docs/spec-v0.1.md`，历史原稿）同样不可改动。
+- 不写 `.harness/`（运行产物），也不创建 `node_modules`。
+- profile 中的 `package.json` / `cordis.patch.yml` 由 plugin_manager 管理，禁止手动修改。
 
 ## 6. 常见坑（每条带来源）
 
 - Node 22 下 `node --test test/`（目录形式）会 `MODULE_NOT_FOUND`，必须用 glob `test/*.test.mjs`。（代码事实：package.json scripts）
-- 改插件源码/规则**不会热重载**：`plugin_manager set_plugin` 只重跑 `apply()`，不重新 import；必须重启 DSH。（Run：2026-11-01 探针）
+- 改插件源码或规则**不会热重载**：`plugin_manager set_plugin` 只重跑 `apply()`，不重新 import；必须重启 DSH。（Run：2026-11-01 探针）
 - 仅 `rules/orchestrator.core.md` 由 mtime 缓存热重读；其他技能正文在 `apply()` 时读盘，技能/index.js 改动需重启；client.js 需客户端 bundle 重建/刷新。（代码事实：index.js）
 - 子 agent 的 bash 必须 `cd` 到已声明目录；在工作区根跑 `node --version` 也会被判越界写。（Run：20261101-verify-budget T03）
 - `2>&1` 在 access 插件 1.1.0 后不再误判为重定向；1.0.x 会。（CHANGELOG 1.1.0）
 
 ## 7. 子 agent 纪律
 
-- 用 `edit` 定点修改；`write` 只用于新建文件。
-- 只写 `owned_paths` 与自己的 run 目录；不碰其他任务文件。
-- 每条 bash 命令以 `cd <已声明目录>` 开头。
-- 结束只回 YAML Result Block（task_id / status / deliverables / summary / changed_paths / blocked_reason / open_issues / acceptance_check）。
+- 修改已有文件用 `edit`；`write` 仅在需要新建文件时使用。
+- 写入范围限定为 `owned_paths` 及自身 run 目录，不得触碰其他任务的文件。
+- 所有 bash 命令统一以 `cd <已声明目录>` 起始。
+- 任务结束时，只输出 YAML Result Block，包含以下字段：task_id / status / deliverables / summary / changed_paths / blocked_reason / open_issues / acceptance_check。

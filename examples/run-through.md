@@ -12,7 +12,7 @@
 
 五要素核对：目标 ✅（加 `--json`）、范围边界 ✅（4 个文件）、验收口径 ❌、技术栈 ✅、优先级 ✅。
 
-只问缺的那一项：
+验收口径还差一项，直接问：
 
 > 验收口径确认一下：`--json` 要求「所有子命令都支持」，还是「先支持 `run` 与 `status`」？
 > A. 全部子命令 B. 先 run/status（其他）
@@ -65,9 +65,9 @@ summarized_through: 用户第 1 条消息
 
 ## 4. DISPATCH · 第一个 wave
 
-ready = T01 一个，`min(1, 8) = 1`，同一 step 发出 1 个 `subagent` 调用（`backgroundMode: one-shot`、`run_in_background: true`），`state.json.dispatches = 1`。
+ready 置为 T01 一个，`min(1, 8) = 1`，同一步骤内发出 1 个 `subagent` 调用（`backgroundMode: one-shot`、`run_in_background: true`），`state.json.dispatches = 1`。
 
-T01 的提示词（自包含，无对话依赖）：
+T01 的提示词（自包含，不依赖对话上下文）：
 
 ```
 ## 全局（Brief 全文，逐字复用）
@@ -116,7 +116,7 @@ T02、T03 的依赖已结束，ready = 2，同一 step 并发发出；`dispatche
 ## 6. MERGE
 
 - 越界检测：`git status --porcelain` 对照，无越界。
-- 抽检：3 个任务全 succeeded 且 <8 → 不抽检（规则如此，别多花 token）。
+- 抽检：3 个任务全 succeeded 且 <8，按规则跳过，不额外消耗 token。
 - PRD 锚点表回填：A1 done / A2 done / A3 done，附 task_id 与路径。
 - 结构回写：新增 `src/output/json.ts`，目录职责表与「改动落点」各加一行，记 `verified_at_run`。
 - 报告 `.harness/runs/20261014-1/report.md` 九项齐全。

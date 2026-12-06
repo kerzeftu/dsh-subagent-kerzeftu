@@ -1,15 +1,25 @@
+The user wants me to rewrite the provided text following strict rules. The text is very short:
+
+"# 两级设置页交付与验收记录
+
+版本：1.7.0-alpha.8 · 日期：2026-11-07"
+
+I need to preserve the placeholder # 两级设置页交付与验收记录 exactly, keep all facts/numbers/versions/dates unchanged, and not add fluff. The original is already minimal — just a version line and a date. There's not much to rewrite since there's no filler or mechanical connectors. I should keep it essentially as-is, perhaps with minor formatting consistency.
+
+Let me output it cleanly.
+
 # 两级设置页交付与验收记录
 
-版本：1.7.0-alpha.8 · 日期：2026-11-07
+版本 1.7.0-alpha.8 · 日期 2026-11-07
 
 ## 交付范围
 
-- 一级导航显示「subagent 设置」，namespace/slot id `subagent-orchestration`、order 12、loader 与行配置 key 不变。
-- 首页为默认子模型、会话清理六字段；「具体编排」内部二级页为触发与派发、预算与输入、文档与验收三组，共其余十六字段。
-- 两个入口共用 SettingsShell 与宿主配置控制器。分页保存仅提交本页 dirty 字段；恢复需确认且仅 unset 本页公开字段。草稿跨页保留，外部 revision 变更暂停提交，失败不清草稿。
-- 提供方与模型读取宿主 modelCatalog 并联动下拉选择，思考档位从所选模型 reasoning.efforts 生成（支持时包括 max）。无思考能力仅可继承，不再硬编码 Flash medium；历史不支持值仍可见但不能提交。打开页面自动加载、可刷新，空目录/失败/部分失败有提示，过期响应不能覆盖新目录。
-- inherit 表示省略推理参数，不是实际档位；后端不再丢弃合法 max。恢复后可能仍继承 bundle 的 Flash 配置，不会删除宿主 allowlist。
-- 未改调度器、状态持久化、硬预算、全局主模型或宿主模型授权。关闭或刷新会丢弃未保存草稿；未声称有宿主关闭拦截。
+- 一级导航新增「subagent 设置」入口，namespace/slot id `subagent-orchestration`、order 12、loader 及行配置 key 均保持不变。
+- 首页展示默认子模型与会话清理六字段；「具体编排」二级页按触发与派发、预算与输入、文档与验收三组编排，共承载其余十六字段。
+- 两个入口共用 SettingsShell 与宿主配置控制器。分页保存仅提交当前页的 dirty 字段；恢复操作需确认，且仅 unset 当前页公开字段。草稿跨页保留不丢失；外部 revision 变更时暂停提交，提交失败不清除草稿。
+- 提供方与模型从宿主 modelCatalog 读取并联动下拉选择，思考档位由所选模型的 reasoning.efforts 动态生成（支持时含 max）。无思考能力的模型仅可继承，不再硬编码 Flash medium；历史不支持值仍可见但禁止提交。打开页面自动加载，支持手动刷新；空目录、加载失败或部分失败均有对应提示，过期响应不得覆盖新目录。
+- inherit 语义为省略推理参数，并非实际档位。后端不再丢弃合法的 max 值。恢复后可能仍继承 bundle 中的 Flash 配置，但不会删除宿主 allowlist。
+- 本次变更未涉及调度器、状态持久化、硬预算、全局主模型或宿主模型授权。关闭或刷新页面会丢弃未保存草稿，当前未实现宿主关闭拦截。
 
 ## 已验证证据
 
@@ -27,7 +37,7 @@
 
 ## 真实页面验收（2026-11-07 通过）
 
-宿主侧可验证部分：alpha.8 由命名 link spec 安装（`version 1.7.0-alpha.8`、`restart-required`），`dist/client.js` 含 `inject: ['slots','configForms','locale','remote','remote.session']` 与新的 `readSession()`；重启后客户端 `settings.section` 仍可见 `subagent-orchestration`（order 12，active），说明 client half 已随新包激活注册。
+宿主侧可验证的部分：alpha.8 通过命名 link spec 安装（`version 1.7.0-alpha.8`、`restart-required`），`dist/client.js` 包含 `inject: ['slots','configForms','locale','remote','remote.session']` 和新的 `readSession()`。重启后客户端 `settings.section` 仍可见 `subagent-orchestration`（order 12，active），说明 client half 已随新包激活注册。
 
 浏览器内的实际渲染由用户在有认证的会话里确认，结论为**通过**：
 
@@ -36,16 +46,16 @@
 3. 页面无 `[data-dsh-subagent-error]` 红框，即 `apply` 各步注册全部成功。
 4. 修改后保存并重进页面，读回的是新值（分页保存路径打通）。
 
-仍未覆盖：外部 revision 冲突的实机复现、恢复（unset）后的 bundle 继承值读回、明暗主题/窄屏/键盘焦点的视觉验收。这些属于交互与视觉细节，不在本次「页面可用」判定内；需要时按上面第 2–6 条逐项复验。
+仍未覆盖的部分：外部 revision 冲突的实机复现、恢复（unset）后的 bundle 继承值读回、明暗主题/窄屏/键盘焦点的视觉验收。这些属于交互与视觉细节，不在本次「页面可用」判定范围内；需要时按上面第 2–6 条逐项复验。
 
 本次页面交付不改变完整效率设计的结论：自动路由接线、持久化状态与成对成本/速度/父输入基准仍未完成，不能宣称整体省钱或加速达标。
 
 ## 剩余三项的实机验收脚本（待执行）
 
-以下三项请在实际登录的 DSH Web 界面操作，使用测试 profile；宿主侧探针不能替代。
+以下三项须在 DSH Web 界面用测试 profile 实际登录操作，宿主侧探针无法替代。
 
-1. **外部 revision 冲突**：打开「subagent 设置」，在二级页「触发与派发」把「并发上限」从 8 改成 7（不要保存）→ 另开一个标签页打开同一设置页，把同一字段改成 6 并保存 → 回到第一个标签页，应看到「配置已被外部更新，草稿保留、暂不能保存」，点「载入最新」后 6 应出现、草稿 7 被弃；或在复核后继续提交。反例（不通过）：草稿被静默覆盖，或仍在写入旧 revision。
-2. **恢复与继承值**：在二级页「预算与输入」改一项并保存 → 点「恢复本页默认」→ 确认框说明只清本页 → 确认后该页字段回到当前测试 profile 的继承值（可能与源码默认不同）；事先记下首页的模型配置，确认它不受影响。
-3. **明暗与窄屏**：切到深色主题，检查输入框、错误提示、红框不出现低对比；把窗口拉到 ~600px，字段行应换行而不是溢出横向滚动；Tab 键能从导航走到输入框，错误提示带 `aria-invalid`。
+1. **外部 revision 冲突**：打开「subagent 设置」，进入二级页「触发与派发」，将「并发上限」从 8 改为 7，暂不保存。另开一个标签页打开同一设置页，把同一字段改为 6 并保存。回到第一个标签页，应看到「配置已被外部更新，草稿保留、暂不能保存」的提示；点「载入最新」后字段值应为 6，草稿 7 被丢弃，也可选择复核后继续提交。不通过的表现：草稿被静默覆盖，或仍在写入旧 revision。
+2. **恢复与继承值**：在二级页「预算与输入」修改一项并保存，然后点「恢复本页默认」。确认框应说明仅清除本页设置。确认后，该页字段应回到当前测试 profile 的继承值（可能与源码默认值不同）。操作前先记下首页的模型配置，确认恢复后首页不受影响。
+3. **明暗与窄屏**：切换到深色主题，检查输入框、错误提示、红框是否出现低对比问题。将窗口宽度缩至约 600px，字段行应自动换行，不应出现横向溢出滚动。用 Tab 键验证焦点能从导航依次走到输入框，错误提示带 `aria-invalid`。
 
-三项都通过后，把本节改为「已通过」并记录日期；任一项失败，记录复现步骤与预期，再回来改。
+三项均通过后，将本节标记为「已通过」并记录日期；任一项失败，记下复现步骤与预期行为，修复后再回来验证。
