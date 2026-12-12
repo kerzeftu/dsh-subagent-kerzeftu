@@ -1,6 +1,6 @@
-# 文档重写：版本信息与来源说明
+# 插件维护手册
 
-当前版本为 7，最近一次验证时间是 2026-11-26。验证发生在文档维护与源码自检阶段，并非编排 Run。
+版本 8，2026-12-13 复核。沿用现有脚本；新增跨代派发、配置与计量回归。
 
 验证所依据的来源包括：`package.json`、`rules/` 目录、`spec.md` 以及 `test/` 目录。
 
@@ -49,12 +49,12 @@ node scripts/check-rules-size.mjs
 - Node 22 下 `node --test test/`（目录形式）会 `MODULE_NOT_FOUND`，必须用 glob `test/*.test.mjs`。（代码事实：package.json scripts）
 - 改插件源码或规则**不会热重载**：`plugin_manager set_plugin` 只重跑 `apply()`，不重新 import；必须重启 DSH。（Run：2026-11-01 探针）
 - 仅 `rules/orchestrator.core.md` 由 mtime 缓存热重读；其他技能正文在 `apply()` 时读盘，技能/index.js 改动需重启；client.js 需客户端 bundle 重建/刷新。（代码事实：index.js）
-- 子 agent 的 bash 必须 `cd` 到已声明目录；在工作区根跑 `node --version` 也会被判越界写。（Run：20261101-verify-budget T03）
+- 不同权限后端对命令工作目录和外部文档的限制不同。派前确认输入可读；收到拒绝立即返回 blocked，不换工具、不扩大目录。（compat18，见派发契约 §3）
 - `2>&1` 在 access 插件 1.1.0 后不再误判为重定向；1.0.x 会。（CHANGELOG 1.1.0）
 
 ## 7. 子 agent 纪律
 
 - 修改已有文件用 `edit`；`write` 仅在需要新建文件时使用。
 - 写入范围限定为 `owned_paths` 及自身 run 目录，不得触碰其他任务的文件。
-- 所有 bash 命令统一以 `cd <已声明目录>` 起始。
+- 在已授权目录执行命令，遵循当前宿主对工作目录的要求。
 - 任务结束时，只输出 YAML Result Block，包含以下字段：task_id / status / deliverables / summary / changed_paths / blocked_reason / open_issues / acceptance_check。

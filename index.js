@@ -43,8 +43,8 @@ const SECTION_ORDER = 60
 export const DEFAULT_CONFIG = {
   plugin: 'dsh-subagent-kerze',
   confirm_mode: 'prd_only',
-  max_parallel: 8,
-  task_retry: 2,
+  max_parallel: 4,
+  task_retry: 0,
   report: true,
   output_root: '.harness/runs/<run_id>/',
   role_pool: ['researcher', 'implementer', 'reviewer', 'writer', 'tester'],
@@ -62,7 +62,7 @@ export const DEFAULT_CONFIG = {
     writer: { reasoning: 'low', max_output_tokens: 2000 },
   },
   merge: { conflict_policy: 'serialize' },
-  brief: { enabled: true, max_chars: 1200, increment: true },
+  brief: { enabled: true, max_chars: 600, increment: true },
   dispatch: { one_shot: true, inject_slices: true, max_input_chars: 8000, declare_scope: true },
   result_block: { read_only: true },
   clarify: { enabled: true, max_questions: 3, skip_when_complete: true },
@@ -70,7 +70,7 @@ export const DEFAULT_CONFIG = {
   subagent_guide: { enabled: true, path: 'subagent.md', max_lines: 120, auto_create: true, gitignore: true },
   review: { local_first: true },
   coverage: { required: true },
-  cost: { budget: { max_dispatches: 6, warn_ratio: 0.8 } },
+  cost: { budget: { max_dispatches: 4, warn_ratio: 0.8 } },
   auto_plan_threshold: { min_files: 12, min_modules: 4, multi_perspective_research: false },
   subagent_cleanup: { enabled: false, retention_hours: 24, max_sessions: 200 },
 }
@@ -163,19 +163,19 @@ const SKILLS = [
   {
     name: 'subagent-orchestration-split',
     file: 'rules/split.rules.md',
-    description: 'Sub-agent 编排 · SPLIT 阶段：TaskSpec schema、3–6 个平级任务（7–20 需确认）、写入冲突合并、角色按执行形态、Brief（七字段 / 水位线 / 升版）、structure.md 七章节、锚点覆盖矩阵。',
-    whenToUse: 'PRD 已确认或用户跳过确认直接要求实现，准备把锚点拆成可派发任务时。',
+    description: '主代理 SPLIT：把已确认目标拆成独立任务，核对写范围、Brief 与验收。',
+    whenToUse: '已确认方案、准备拆分时。',
   },
   {
     name: 'subagent-orchestration-subagent',
     file: 'rules/subagent.template.md',
-    description: 'Sub-agent 编排 · DISPATCH 阶段：subagent 一次性调用形态、同 step 批量发起、派发提示词结构、角色变体、Result Block 契约、盲审与上游注入、重试。',
+    description: '仅主代理 DISPATCH：按 Job 或 Activation 派发、核对回执与重试条件。收到子任务时不要加载。',
     whenToUse: '组装派发提示词、一次性派出全部就绪任务、任务重试时。',
   },
   {
     name: 'subagent-orchestration-merge',
     file: 'rules/merge.rules.md',
-    description: 'Sub-agent 编排 · MERGE 阶段：合并顺序、越界检测、验收抽检、分层 review 三条判据、PRD 与结构图回填、report.md 九项模板、断点恢复。',
+    description: '主代理 MERGE：核对写入基线、逐项验收、风险审查、报告与恢复。',
     whenToUse: '全部任务结束（或预算耗尽选择收尾），准备合并、回填与出报告时。',
   },
 ]
@@ -256,10 +256,17 @@ function plainConfig(value) {
  */
 export function normalizeConfig(raw) {
   const resolved = mergeConfig(DEFAULT_CONFIG, raw)
+  for (const path of [...Object.keys(RANGES), ...Object.keys(ENUMS)]) {
+    const keys = path.split('.')
+    const key = keys.pop()
+    const parent = keys.reduce((obj, part) => obj[part], resolved)
+    const fallback = keys.reduce((obj, part) => obj[part], DEFAULT_CONFIG)
+    if (RANGES[path] ? !validNumber(path, parent[key]) : !ENUMS[path].includes(parent[key])) parent[key] = fallback[key]
+  }
   const { provider, model, reasoning_effort: effort } = resolved.child_model
   const validName = (value) => typeof value === 'string' && (value === '' || /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,99}$/.test(value))
   if (!validName(provider) || !validName(model) || Boolean(provider) !== Boolean(model) ||
-      (!validName(effort) || effort === '')) {
+      (!validName(effort) || effort === '' || (!provider && effort !== 'inherit'))) {
     resolved.child_model = { ...DEFAULT_CONFIG.child_model }
   }
   return resolved
@@ -267,6 +274,8 @@ export function normalizeConfig(raw) {
 
 /** Numeric bounds per dotted key; used by `validateConfig`. */
 const RANGES = {
+  'auto_plan_threshold.min_files': [1, 50],
+  'auto_plan_threshold.min_modules': [1, 20],
   max_parallel: [1, 8],
   task_retry: [0, 5],
   'brief.max_chars': [200, 4000],
@@ -278,6 +287,12 @@ const RANGES = {
   'cost.budget.warn_ratio': [0.1, 1],
   'subagent_cleanup.retention_hours': [1, 168],
   'subagent_cleanup.max_sessions': [10, 5000],
+}
+
+function validNumber(path, value) {
+  const [min, max] = RANGES[path]
+  return Number.isFinite(value) && value >= min && value <= max &&
+    (path === 'cost.budget.warn_ratio' || Number.isInteger(value))
 }
 
 /** Allowed string values per dotted key; used by `validateConfig`. */
@@ -331,7 +346,7 @@ export function validateConfig(raw) {
         continue
       }
       const range = RANGES[path]
-      if (range !== undefined && (value < range[0] || value > range[1])) {
+      if (range !== undefined && !validNumber(path, value)) {
         warnings.push(`配置项 ${path} 应在 ${range[0]}–${range[1]}，实际是 ${String(value)}（已回退默认值）`)
       }
       const options = ENUMS[path]
@@ -346,7 +361,7 @@ export function validateConfig(raw) {
     const { provider = '', model = '', reasoning_effort: effort = 'inherit' } = raw.child_model
     const validName = (value) => typeof value === 'string' && (value === '' || /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,99}$/.test(value))
     if (!validName(provider) || !validName(model) || Boolean(provider) !== Boolean(model) ||
-        (!validName(effort) || effort === '')) {
+        (!validName(effort) || effort === '' || (!provider && effort !== 'inherit'))) {
       warnings.push('child_model 必须成对填写安全的 provider/model 且 reasoning_effort 为非空安全标识（本组已回退默认值）；实际支持档位由宿主模型目录与派发校验决定')
     }
   }
@@ -370,6 +385,10 @@ export function renderConfigSummary(config) {
     `trigger=${config.auto_plan_threshold.min_files} 文件 / ${config.auto_plan_threshold.min_modules} 模块`,
     `brief.max_chars=${config.brief.max_chars}`,
     `structure=${structure.enabled ? `${structure.path} ≤${structure.max_lines} 行` : 'off'}`,
+    `dispatch.max_input_chars=${config.dispatch.max_input_chars}`,
+    `declare_scope=${config.dispatch.declare_scope}`,
+    `guide=${config.subagent_guide.enabled ? `${config.subagent_guide.path} ≤${config.subagent_guide.max_lines}` : 'off'}`,
+    `local_first=${config.review.local_first}`,
     `coverage=${config.coverage.required}`,
     `budget=${budget.max_dispatches}（预警 ${Math.round(budget.warn_ratio * 100)}%）`,
     `report=${config.report}`,
@@ -430,13 +449,16 @@ export function apply(ctx, config) {
     ctx.logger?.warn?.(`dsh-subagent-kerze: 配置校验：${warning}`)
   }
 
-  const configSummary = renderConfigSummary(resolved)
-  const { provider, model, reasoning_effort: effort } = resolved.child_model
-  const route = provider ? `${provider}/${model}` : 'inherit'
-  const routingInstruction = route === 'inherit' && effort === 'inherit' ? '' :
-    `子 agent 期望路由：${route}，思考强度=${effort}。仅当本会话原生 subagent 工具 schema 暴露且授权 provider/model/reasoning_effort 时，逐次用真实参数传入；未暴露或拒绝时不得声称已切换，不得用提示词/全局设置冒充。派发前报告不可用并请用户选择继承路由或新会话授权；Run 状态记 requested 与宿主实际回执（拿不到写 unknown）。`
-  const renderSection = () =>
-    [
+  const renderSection = (context) => {
+    if (context?.scope?.origin === 'subagent') return '只做所派任务，不加载编排技能、不转派。权限拒绝立即停止并报告 blocked。'
+    const current = plainConfig(config)
+    const live = normalizeConfig(current)
+    const configSummary = renderConfigSummary(live)
+    const { provider, model, reasoning_effort: effort } = live.child_model
+    const routingInstruction = validateConfig(current).some(w => w.includes('child_model'))
+      ? '模型配置无效，停派并请用户修正。'
+      : !provider ? '' : `子 agent 期望路由：${provider}/${model}，${effort === 'inherit' ? '省略 reasoning_effort' : `reasoning_effort=${effort}`}。仅当原生工具 schema 暴露且授权所需参数才传入，否则停派询问，不得声称已切换。记录请求和实际回执，缺失记 unknown。`
+    return [
       readCoreText(),
       '',
       '## 生效配置（本次装配）',
@@ -446,6 +468,7 @@ export function apply(ctx, config) {
       '',
       `完整默认值与注释：${join(BASE, 'config.default.yaml')}；规则原文：${join(BASE, 'rules')}/`,
     ].join('\n')
+  }
 
   ctx.effect(() =>
     ctx.systemPrompt.section({

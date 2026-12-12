@@ -56,11 +56,12 @@ def iter_events(path, lib):
     data = path.read_bytes()
     offset = 0
     frames = 0
+    raw = ctypes.create_string_buffer(data, len(data))
     while offset < len(data):
-        rest = data[offset:]
-        src = ctypes.create_string_buffer(rest, len(rest))
-        frame_size = lib.ZSTD_findFrameCompressedSize(src, len(rest))
-        if lib.ZSTD_isError(frame_size) or not 0 < frame_size <= len(rest):
+        src = ctypes.cast(ctypes.byref(raw, offset), ctypes.c_char_p)
+        remaining = len(data) - offset
+        frame_size = lib.ZSTD_findFrameCompressedSize(src, remaining)
+        if lib.ZSTD_isError(frame_size) or not 0 < frame_size <= remaining:
             raise ValueError(f'{path}: corrupt or incomplete zstd frame {frames}')
         bound = int(lib.ZSTD_decompressBound(src, frame_size))
         if not 0 < bound <= 128 * 1024 * 1024:
@@ -94,6 +95,27 @@ def find_log(sessions_root, session_id):
     return matches[0]
 
 
+def own_events(path, lib):
+    # A nested fork may already contain earlier end markers. Find the last
+    # boundary before aggregating. Two streaming passes avoid buffering events.
+    boundary = -1
+    created = None
+    for i, event in enumerate(iter_events(path, lib)):
+        if i == 0:
+            created = event.get('createdAt', (event.get('data') or {}).get('createdAt'))
+        if event.get('type') == 'session/end-seed':
+            boundary = i
+    if boundary >= 0 and type(created) is not int:
+        raise ValueError(f'{path}: seed boundary lacks createdAt')
+    for i, event in enumerate(iter_events(path, lib)):
+        if i <= boundary:
+            continue
+        if event.get('type') in ('assistant/message', 'request/header', 'turn/start', 'turn/end'):
+            if created is not None and (type(created) is not int or type(event.get('time')) is not int or event['time'] < created):
+                raise ValueError(f'{path}: unreliable seed boundary before createdAt')
+        yield event
+
+
 def summarize(path, lib):
     """Token totals, wall time and the routes actually requested in one log."""
     usage = collections.Counter()
@@ -104,7 +126,7 @@ def summarize(path, lib):
     messages = 0
     missing_usage = set()
     usage_keys = ('inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens')
-    for event in iter_events(path, lib):
+    for event in own_events(path, lib):
         kind = event.get('type')
         when = event.get('time')
         timestamped = type(when) is int and 1_000_000_000_000 <= when <= 10_000_000_000_000
@@ -151,7 +173,9 @@ def summarize(path, lib):
         # Request headers mark configuration changes, not every model call.
         'usage': {key: usage[key] if messages and key not in missing_usage else None for key in usage_keys},
         'routes': routes,
-        'wall_ms': active_ms if turns else None,
+        'active_ms': active_ms if turns else None,
+        'first': min((a for a, _ in turns.values()), default=None),
+        'last': end if turns else None,
         'turns': len(turns),
         'span_ms': span_ms,
         'messages': messages,
@@ -189,7 +213,13 @@ def summarize_cost(rows, session_ids):
                           for value in values)
         return total if total is not None and math.isfinite(total) else None
 
-    return currency('costCny'), currency('cost'), sorted({day for day, _ in costs})
+    combined, api = currency('costCny'), currency('apiCostCny')
+    equivalent = None
+    if combined is not None and api is not None:
+        if any(row['costCny'] + 1e-9 < row['apiCostCny'] for row in costs.values()):
+            raise ValueError('API estimate exceeds combined cost')
+        equivalent = max(0, combined - api)
+    return api, equivalent, combined, currency('cost'), sorted({day for day, _ in costs})
 
 
 def main(argv):
@@ -225,7 +255,11 @@ def main(argv):
     children = [summarize(find_log(sessions_root, child), lib) for child in args.child]
 
     totals = {key: known_sum(s['usage'][key] for s in [parent, *children]) for key in parent['usage']}
-    cost_cny, cost_usd, cost_days = summarize_cost(ledger_sessions(ledger_path), {args.parent, *args.child})
+    cost_cny, equivalent, combined, cost_usd, cost_days = summarize_cost(ledger_sessions(ledger_path), set(ids))
+    sessions = [parent, *children]
+    wall = None
+    if all(s['turns'] for s in sessions):
+        wall = max(s['last'] for s in sessions) - min(s['first'] for s in sessions)
 
     routes = parent['routes']
     if len(routes) != 1:
@@ -248,9 +282,13 @@ def main(argv):
         'quality_pass': bool(args.quality_pass),
         'parallel_eligible': bool(args.parallel_eligible),
         'total_cost_yuan': cost_cny,
-        'wall_ms': parent['wall_ms'],
+        'cost_basis': 'api-estimate',
+        'wall_ms': wall,
         'parent_input_tokens': parent['usage']['inputTokens'],
         'evidence': {
+            'parent_active_ms': parent['active_ms'],
+            'subscription_equivalent_yuan': equivalent,
+            'combined_yuan': combined,
             'parent_session': args.parent,
             'child_sessions': list(args.child),
             'parent_route_headers': sum(routes.values()),

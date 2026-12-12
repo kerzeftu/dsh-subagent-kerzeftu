@@ -20,7 +20,7 @@ import {
   DEFAULT_CONFIG,
   Config,
 } from '../index.js'
-import { isVolatile } from '../vendor/cosmokit/index.js'
+import { isVolatile, updateVolatile } from '../vendor/cosmokit/index.js'
 
 const BASE = dirname(dirname(fileURLToPath(import.meta.url)))
 const SKILL_NAMES = [
@@ -45,6 +45,22 @@ function mockContext() {
   return { ctx, sections, skills, warnings }
 }
 
+test('render re-reads volatile values, limits child prompts and rejects invalid overrides', () => {
+  const { ctx, sections } = mockContext()
+  const settings = Config({ max_parallel: 8 })
+  apply(ctx, settings)
+  const render = sections[0].text
+  assert.match(render(), /max_parallel=8/)
+  updateVolatile(settings, Config({ max_parallel: 3, dispatch: { max_input_chars: 1234 }, review: { local_first: false } }))
+  assert.match(render(), /max_parallel=3.*1234.*local_first=false/)
+  assert.doesNotMatch(render({ scope: { origin: 'subagent' } }), /PLAN|budget=/)
+  assert.match(render({ scope: {} }), /PLAN/)
+  const invalid = { max_parallel: 1.2, child_model: { reasoning_effort: 'high' } }
+  assert.equal(normalizeConfig(invalid).max_parallel, 4)
+  assert.deepEqual(normalizeConfig(invalid).child_model, DEFAULT_CONFIG.child_model)
+  assert.equal(validateConfig(invalid).length, 2)
+})
+
 test('apply registers one skeleton section with stable identity', () => {
   const { ctx, sections } = mockContext()
   apply(ctx, {})
@@ -55,7 +71,7 @@ test('apply registers one skeleton section with stable identity', () => {
   assert.equal(section.interpolate, false)
   const text = typeof section.text === 'function' ? section.text() : section.text
   assert.match(text, /## 生效配置/)
-  assert.match(text, /budget=6/)
+  assert.match(text, /budget=4/)
   assert.match(text, /trigger=12 文件 \/ 4 模块/)
   assert.match(text, /config\.default\.yaml/)
   assert.doesNotMatch(text, /按 wave/)
@@ -212,7 +228,7 @@ test('safe catalog effort IDs including max survive normalization and prompt ren
 test('renderConfigSummary is one short line', () => {
   const summary = renderConfigSummary(normalizeConfig({}))
   assert.equal(summary.includes('\n'), false)
-  assert.ok(summary.length <= 220, `summary is ${summary.length} chars`)
-  assert.match(summary, /max_parallel=8/)
+  assert.ok(summary.length <= 480, `summary is ${summary.length} chars`)
+  assert.match(summary, /max_parallel=4/)
   assert.match(summary, /预警 80%/)
 })

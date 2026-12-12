@@ -16,14 +16,14 @@ const start = (turn, offset) => event('turn/start', offset, { turn })
 const end = (turn, offset) => event('turn/end', offset, { turn })
 const frame = (...events) => zstdCompressSync(Buffer.from(events.map((entry) => JSON.stringify(entry)).join('\n') + '\n'))
 
-function fixture(t, { frames, cost = 3, extra = [] }) {
+function fixture(t, { frames, cost = 3, api, extra = [] }) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-collect-'))
   t.after(() => import('node:fs/promises').then(({ rm }) => rm(root, { recursive: true, force: true })))
   const dir = join(root, 'bucket', 'parent')
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'session.v4.jsonl.zstd'), Buffer.concat(frames))
   const ledger = join(root, 'ledger.json')
-  const day = (date, costCny) => ({ date, sessions: [{ id: 'parent', costCny }] })
+  const day = (date, costCny) => ({ date, sessions: [{ id: 'parent', costCny, apiCostCny: api }] })
   writeFileSync(ledger, JSON.stringify({ days: { one: day('2026-01-01', 2), two: day('2026-01-02', cost) } }))
   return spawnSync('python3', [script, '--sessions-root', root, '--ledger', ledger, '--parent', 'parent', '--case', 'small-fix', '--variant', 'candidate', '--repetition', '1', '--cache-mode', 'warm', '--environment-key', 'test', '--workload-hash', 'work', ...extra], { encoding: 'utf8' })
 }
@@ -34,8 +34,10 @@ test('collector merges daily costs and measures non-overlapping turns without id
   const result = fixture(t, { frames: [valid, frame(start(2, 300), end(2, 500))] })
   assert.equal(result.status, 0, result.stderr)
   const row = JSON.parse(result.stdout)
-  assert.equal(row.wall_ms, 400)
-  assert.equal(row.total_cost_yuan, 5)
+  assert.equal(row.wall_ms, 500)
+  assert.equal(row.evidence.parent_active_ms, 400)
+  assert.equal(row.total_cost_yuan, null)
+  assert.equal(row.evidence.combined_yuan, 5)
   assert.equal(row.parent_input_tokens, 0)
   assert.equal(row.evidence.cost_usd, null)
 })
@@ -48,6 +50,20 @@ test('collector measures overlapping intervals once and preserves unknown usage,
   assert.equal(row.total_cost_yuan, null)
   assert.equal(row.parent_input_tokens, null)
   assert.equal(row.reasoning_effort, null)
+})
+
+test('nested seed boundaries exclude inherited calls and split API from equivalent cost', (t) => {
+  const header = { createdAt: now }
+  const seed = event('session/end-seed', 0)
+  const result = fixture(t, { api: 0.5, frames: [frame(header, seed), valid, frame(seed), valid] })
+  assert.equal(result.status, 0, result.stderr)
+  const row = JSON.parse(result.stdout)
+  assert.equal(row.total_cost_yuan, 1)
+  assert.equal(row.evidence.subscription_equivalent_yuan, 4)
+  assert.equal(row.evidence.parent_messages, 1)
+  for (const frames of [[frame(seed), valid], [frame(header, seed, start(0, -1)), valid]]) {
+    assert.match(fixture(t, { frames }).stderr, /seed boundary/)
+  }
 })
 
 test('collector rejects corrupt tails, malformed records, unclosed turns and duplicate sessions', (t) => {

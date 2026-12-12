@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRunState, runCapacity, reserveAttempt, attachAgent, settleAttempt } from '../run-state.js'
+import { createRunState, readRunState, runCapacity, reserveBatch, reserveAttempt, attachAgent, settleAttempt } from '../run-state.js'
 
 const fresh = (options = {}) => createRunState({ runId: 'R1', taskIds: ['T01', 'T02', 'T03'], ...options })
 const reserve = (state, taskId, key, extra = {}) => reserveAttempt(state, taskId, {
@@ -19,7 +19,7 @@ test('state creates schema v2 with isolated task and immutable revision updates'
   assert.equal(original.revision, 0)
   assert.equal(original.tasks[0].status, 'pending')
   assert.equal(next.revision, 1)
-  assert.deepEqual(runCapacity(next), { dispatches: 1, inFlight: 1, remainingDispatches: 5, remainingParallel: 7 })
+  assert.deepEqual(runCapacity(next), { dispatches: 1, inFlight: 1, remainingDispatches: 3, remainingParallel: 3 })
   assert.equal(next.tasks[0].assignments[0].effective_execution, null)
   assert.equal(next.tasks[0].assignments[0].usage, null)
 })
@@ -63,13 +63,17 @@ test('failed or partial retries need explicit approval; blocked never retries', 
   let state = reserve(fresh(), 'T01', 'd1')
   state = settle(state, 'T01', 'd1', 'r1', 'failed')
   assert.throws(() => reserve(state, 'T01', 'd2'), /requires explicit approval/)
-  state = reserve(state, 'T01', 'd2', { retryApproved: true })
+  const verified = { retryApproved: true, executionTerminated: true }
+  assert.throws(() => reserve(state, 'T01', 'd2', { retryApproved: true }), /unverified termination/)
+  assert.throws(() => reserve(state, 'T01', 'd2', { ...verified, retryApproved: 'false' }), /explicit approval/)
+  state = reserve(state, 'T01', 'd2', verified)
   assert.equal(state.tasks[0].assignments.at(-1).attempt, 2)
   state = attach(state, 'T01', 'd2', 'agent2')
   state = settle(state, 'T01', 'd2', 'r2', 'partial')
-  state = reserve(state, 'T01', 'd3', { retryApproved: true })
+  assert.throws(() => reserve(state, 'T01', 'd3', { ...verified, executionTerminated: false }), /unverified/)
+  state = reserve(readRunState(state), 'T01', 'd3', verified)
   state = settle(state, 'T01', 'd3', 'r3', 'blocked')
-  assert.throws(() => reserve(state, 'T01', 'd4', { retryApproved: true }), /terminal: blocked/)
+  assert.throws(() => reserve(state, 'T01', 'd4', verified), /terminal: blocked/)
 })
 
 test('a reservation cannot claim completed work without an attached agent', () => {
@@ -90,4 +94,76 @@ test('invalid ids, duplicate tasks and unknown statuses are rejected', () => {
   assert.throws(() => reserve(fresh(), 'missing', 'd1'), /unknown task/)
   const state = reserve(fresh(), 'T01', 'd1')
   assert.throws(() => settle(state, 'T01', 'd1', 'r1', 'in_flight'), /invalid terminal/)
+})
+
+test('configuration snapshot uses effective limits and isolates explicit overrides', () => {
+  assert.deepEqual(fresh().limits, { max_dispatches: 4, max_parallel: 4 })
+  assert.equal(fresh().config_snapshot.task_retry, 0)
+  assert.equal(fresh().config_snapshot.brief.max_chars, 600)
+  const config = { max_parallel: 8, task_retry: 2, cost: { budget: { max_dispatches: 6 } }, brief: { max_chars: 1200 } }
+  const state = fresh({ config })
+  assert.deepEqual(state.config_snapshot, config)
+  config.cost.budget.max_dispatches = 1
+  assert.equal(state.config_snapshot.cost.budget.max_dispatches, 6)
+  assert.deepEqual(state.limits, { max_dispatches: 6, max_parallel: 8 })
+  assert.equal(fresh({ config, maxParallel: 2 }).config_snapshot.max_parallel, 2)
+})
+
+test('legacy history remains readable but cannot imply permission to dispatch', () => {
+  const task = { id: 'T01', status: 'pending', attempt: 2, attempts: [{ job_id: 'job1' }, { name: 'worker' }] }
+  for (const tasks of [[task], { T01: task }]) {
+    const old = { schema_version: 1, run_id: 'old', tasks, dispatches: 3, budget: 6 }
+    const restored = readRunState(old)
+    assert.deepEqual(restored, old)
+    assert.notEqual(restored.tasks, tasks)
+    assert.throws(() => reserve(restored, 'T01', 'd1'), /schema_version 2/)
+  }
+  assert.throws(() => readRunState({ ...fresh(), schema_version: 3 }), /schema_version 2/)
+})
+
+test('v2 read and direct reservation fail closed on incomplete or inconsistent evidence', () => {
+  const state = reserve(fresh(), 'T01', 'd1')
+  const retry = { retryApproved: true, executionTerminated: true }
+  assert.throws(() => reserve(readRunState(state), 'T01', 'd2', retry), /active attempt/)
+  for (const damage of [
+    s => { s.dispatches = 3 },
+    s => { s.tasks[0].status = 'pending' },
+    s => { s.tasks[0].assignments[0].status = 'unknown' },
+    s => { s.tasks[0].assignments[0].attempt = 3 },
+    s => { s.tasks[1].attempts = [{ job_id: 'job' }] },
+    s => { s.tasks[1] = { ...s.tasks[0], id: 'T02' } },
+    s => { s.tasks[0].status = s.tasks[0].assignments[0].status = 'failed' },
+  ]) {
+    const damaged = structuredClone(state)
+    damage(damaged)
+    assert.throws(() => readRunState(damaged))
+    assert.throws(() => reserve(damaged, 'T02', 'd2', retry))
+  }
+  delete state.config_snapshot // pre-snapshot v2 records keep their limits
+  assert.deepEqual(readRunState(state), state)
+})
+
+const batch = [{ taskId: 'T01', dispatchKey: 'd1' }, { taskId: 'T02', dispatchKey: 'd2' }]
+test('batch has one revision, whole replay is idempotent and partial replay is rejected', () => {
+  const original = fresh()
+  const state = reserveBatch(original, batch, { expectedRevision: 0 })
+  assert.equal(state.revision, 1)
+  assert.equal(runCapacity(state).dispatches, 2)
+  assert.equal(reserveBatch(state, batch, { expectedRevision: 0 }), state)
+  assert.throws(() => reserveBatch(state, [batch[0], { taskId: 'T03', dispatchKey: 'd3' }], { expectedRevision: 1 }), /mix/)
+  assert.throws(() => reserveBatch(original, batch, { expectedRevision: 1 }), /stale/)
+  assert.throws(() => reserve({ ...original, revision: Number.MAX_SAFE_INTEGER }, 'T01', 'd1'), /overflow/)
+  for (const duplicate of [{ taskId: 'T01' }, { dispatchKey: 'd1' }]) {
+    assert.throws(() => reserveBatch(original, [batch[0], { ...batch[1], ...duplicate }], { expectedRevision: 0 }), /duplicate/)
+  }
+  assert.deepEqual(original, fresh())
+})
+
+test('insufficient budget, capacity or blocked final task never reserves a prefix', () => {
+  const blocked = settle(reserve(fresh(), 'T02', 'previous'), 'T02', 'previous', 'receipt', 'blocked')
+  for (const [state, reason] of [[fresh({ maxParallel: 1 }), /parallel/], [fresh({ maxDispatches: 1 }), /budget/], [blocked, /blocked/]]) {
+    const before = structuredClone(state)
+    assert.throws(() => reserveBatch(state, batch, { expectedRevision: state.revision }), reason)
+    assert.deepEqual(state, before)
+  }
 })

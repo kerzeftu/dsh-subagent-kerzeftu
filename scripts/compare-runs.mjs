@@ -35,6 +35,8 @@ function pairMetrics(base, next) {
 export function compareRuns(records) {
   if (!Array.isArray(records)) throw new TypeError('benchmark input must be an array of run records')
   const groups = new Map()
+  const bases = new Set(records.map((row) => row?.cost_basis ?? 'legacy'))
+  if (bases.size > 1 || [...bases].some((basis) => !['legacy', 'api-estimate'].includes(basis))) throw new Error('incompatible cost basis')
   for (const [index, record] of records.entries()) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) throw new TypeError(`record ${index} must be an object`)
     if (!CASES.includes(record.case_id)) throw new TypeError(`record ${index}: unknown case_id`)

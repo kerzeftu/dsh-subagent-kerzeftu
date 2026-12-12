@@ -62,6 +62,7 @@ function fieldError(field, value, draft) {
   if (field.kind === 'select' && !field.options.some(([key, , unavailable]) => key === value && !unavailable)) return `${field.label}：请选择受支持的配置值`
   if (field.kind === 'text' && value !== '' && !/^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,99}$/.test(value ?? '')) return `${field.label}：只允许字母数字及 . _ : / + -（最多 100 字符）`
   if (field.path.startsWith('child_model.')) {
+    if (!draft['child_model.provider'] && !draft['child_model.model'] && (draft['child_model.reasoning_effort'] ?? 'inherit') !== 'inherit') return '指定思考强度时必须选择提供方和模型'
     if (Boolean(draft['child_model.provider']) !== Boolean(draft['child_model.model'])) return '提供方与模型必须成对填写；同时清空表示继承'
   }
   return ''
@@ -164,7 +165,7 @@ function acceptMutation(editor, snapshot, fields, submitted) {
       { group: '预算', path: 'cost.budget.warn_ratio', label: '预警比例', hint: '达到该比例时在对话里报账（0.1–1）', kind: 'number', min: 0.1, max: 1, step: 0.05 },
       { group: '触发', path: 'auto_plan_threshold.min_files', label: '触发文件数', hint: '改动达到几个文件时主动进入 PLAN（默认 12，只为并行加速）', kind: 'number', min: 1, max: 50, step: 1 },
       { group: '触发', path: 'auto_plan_threshold.min_modules', label: '触发模块数', hint: '涉及几个模块时主动进入 PLAN（默认 4）', kind: 'number', min: 1, max: 20, step: 1 },
-      { group: '简报', path: 'brief.max_chars', label: 'Brief 上限', hint: '全局简报的字符预算（200–4000，默认 1200）', kind: 'number', min: 200, max: 4000, step: 100 },
+      { group: '简报', path: 'brief.max_chars', label: 'Brief 上限', hint: '全局简报的字符预算（200–4000，默认 600）', kind: 'number', min: 200, max: 4000, step: 100 },
       { group: '简报', path: 'dispatch.max_input_chars', label: '输入切片上限', hint: '单个任务注入的输入字符数上限（1000–32000）', kind: 'number', min: 1000, max: 32000, step: 500 },
       { group: '文档', path: 'structure.max_lines', label: 'structure.md 行数', hint: '结构图上限（20–500）', kind: 'number', min: 20, max: 500, step: 10 },
       { group: '文档', path: 'subagent_guide.max_lines', label: 'subagent.md 行数', hint: '子 agent 操作手册上限（20–300）', kind: 'number', min: 20, max: 300, step: 10 },
@@ -375,7 +376,7 @@ function acceptMutation(editor, snapshot, fields, submitted) {
           catalog.status === 'ready' && !catalog.groups.length ? h('p', { role: 'status' }, '宿主尚无可用提供方；请先在宿主配置模型提供方。') : null,
           ...((catalog.failures ?? []).map((failure, index) => h('p', { key: index, role: 'status' }, `部分提供方加载失败：${failure.name} (${failure.id}) · ${failure.message}`))),
           h('p', null, '提供方、模型与思考档位读取宿主模型目录；选择提供方后联动模型列表，并清空原模型、恢复继承思考档。只有模型声明支持 max 时才显示 max；无思考能力仅可继承。'),
-          h('p', null, '继承（不指定）在派发时省略 reasoning_effort；实际思考档以子会话回执为准。模型目录可用不等于子代理 allowlist 已授权。'),
+          h('p', null, '不指定思考档时省略 reasoning_effort。显式选路时新版 DSH 使用目标模型默认档；路由全空则沿用宿主默认。目录可用不等于已授权，实际路由以子会话回执为准。'),
           renderFields('清理'),
           h('p', null, '当前宿主没有经过验证的安全删除接口。本插件不自动删除任何会话。'),
           h('section', { style: { marginTop: 16, border, padding: 12, borderRadius: 8 } },

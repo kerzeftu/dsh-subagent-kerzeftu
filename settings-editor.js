@@ -37,6 +37,7 @@ export function fieldError(field, value, draft) {
   if (field.kind === 'select' && !field.options.some(([key, , unavailable]) => key === value && !unavailable)) return `${field.label}：请选择受支持的配置值`
   if (field.kind === 'text' && value !== '' && !/^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,99}$/.test(value ?? '')) return `${field.label}：只允许字母数字及 . _ : / + -（最多 100 字符）`
   if (field.path.startsWith('child_model.')) {
+    if (!draft['child_model.provider'] && !draft['child_model.model'] && (draft['child_model.reasoning_effort'] ?? 'inherit') !== 'inherit') return '指定思考强度时必须选择提供方和模型'
     if (Boolean(draft['child_model.provider']) !== Boolean(draft['child_model.model'])) return '提供方与模型必须成对填写；同时清空表示继承'
   }
   return ''

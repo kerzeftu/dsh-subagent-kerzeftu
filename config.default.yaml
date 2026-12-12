@@ -5,8 +5,8 @@
 
 plugin: dsh-subagent-kerze
 confirm_mode: prd_only          # prd_only | prd_and_split
-max_parallel: 8                 # 单 step 在飞任务上限
-task_retry: 2                   # 单任务自动重试次数
+max_parallel: 4                 # 还受宿主树容量与剩余预算限制
+task_retry: 0                   # 不自动重试；显式批准的重试次数上限
 
 auto_plan_threshold:            # 只为并行加速触发：够大且能拆成互不依赖的任务
   min_files: 12
@@ -44,7 +44,7 @@ report: true
 
 brief:
   enabled: true
-  max_chars: 1200               # 超限走 R-7.7 第 7 条拆 Run 分支
+  max_chars: 600                # 超限缩减非必要内容，不能删去约束
   increment: true               # 水位线增量模式
 
 dispatch:
@@ -76,7 +76,7 @@ coverage:
 
 cost:
   budget:
-    max_dispatches: 6           # 单 Run 派发上限（含重试/补位）；0 = 关闭预算；小 Run 取 min(任务数+1,6)
+    max_dispatches: 4           # 含重试；小 Run 取 min(任务数+1,配置值)，非金额上限
     warn_ratio: 0.8             # 达到 80% 提醒；超限必须人工确认后上调
 
 subagent_cleanup:               # 仅保留配置兼容；无安全删除契约，始终停止自动清理

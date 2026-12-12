@@ -18,6 +18,12 @@ function fixture() {
   })))
 }
 
+test('do not mix legacy combined costs with API estimates', () => {
+  const data = fixture()
+  data[0].cost_basis = 'api-estimate'
+  assert.throws(() => compareRuns(data), /cost basis/)
+})
+
 test('empty and incomplete runs never produce a target verdict', () => {
   assert.equal(compareRuns([]).meets_targets, null)
   const report = compareRuns(fixture().slice(0, 2))

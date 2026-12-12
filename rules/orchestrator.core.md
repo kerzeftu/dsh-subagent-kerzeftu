@@ -1,37 +1,15 @@
 # Sub-Agent 编排 · 常驻骨架
 
-> 阶段细则在技能 `subagent-orchestration-{plan,split,subagent,merge}`。执行某阶段前 MUST 先加载对应技能；冲突时以技能为准。
+仅主代理按阶段加载 `subagent-orchestration-{plan,split,subagent,merge}`。子代理只完成所派任务，勿加载编排技能或转派。
+生产改动默认 ≥12 文件或 ≥4 模块，两条阈值均未达到才算规模不足。允许并发 ≥3、可拆 ≥3 个独立且写路径不重叠的任务且并行收益明确才主动规划。简单批改、串行、调研或用户要求不拆则直接做。仅要方案不派发。
 
-## 何时启用
-
-编排只为并行加速。生产任务达到文件或模块阈值（默认 ≥12 文件或 ≥4 模块），且允许并发 ≥3、可拆 ≥3 个独立且写路径不重叠的任务，MUST 主动进 PLAN。两条阈值均未达到才算规模不足；串行链、决策与调研直接做。用户点名并行/派子 agent 可进 PLAN，但不得派有依赖或写范围重叠的任务；仅要方案→plan_only，不派发。
-小 Run（3–5 任务）可免独立 PRD 与 report。用户说"别拆 / 别用 subagent"→ 遵循。
-
-## 状态机（单 Run）
-
-IDLE → PLAN → AWAIT_CONFIRM → SPLIT〔→ AWAIT_CONFIRM2〕→ DISPATCH → MERGE → REPORT → IDLE；PAUSED 是正交标志，不是状态。
-
-- R-S0 跃迁只由用户命令或内部完成事件触发：禁止跳态，禁止回退到已结束的 Run。
-
-- R-S1 同时只允许一个 active Run；进 DISPATCH 前 MUST 原子创建 `.harness/.lock`（run_id/session_id/pid/时间），锁已存在 MUST NOT 派发。陈旧锁（持锁 pid 已不存在，或超 24h）MUST 经用户确认后才可清除。
-- R-S2 `state.json`（run 目录下，必含 `schema_version: 1`）是唯一事实源；「状态 / 进度」MUST 由它重建，不得凭记忆。
-- R-S3 子 agent MUST 一次性，结束即弃；MUST NOT 复用或追加任务。
-- R-S4 派发 MUST 用 `subagent`（`run_in_background: true`）；同 step 一并发出（任务数 ≤ `max_parallel`），禁止分波、逐个等待或接力。
-- R-S5 子 agent 看不到对话；提示词 MUST 自包含：Brief 全文 + 本任务 + 输入切片 + 写权限 + 禁区 + 返回格式。
-- R-S6 主 agent MUST 只消费 Result Block，不回读产出全文（抽检按行段 `read` 例外）。
-- R-S7 PLAN MUST NOT 改业务代码。
+单 Run：PLAN（不改代码）→用户确认→SPLIT→按配置二次确认→DISPATCH→MERGE→报告。派前锁定、冻结配置、整批预留；按实际工具 schema 同步发起独立任务，不接力。权限拒绝停派，禁止绕过。新 state.json 用 v2，旧 v1 只读核对；未确认原任务终止不重派。
 
 ## 命令词
 
-`/plan`｜先写方案 → PLAN；确认开始｜go → SPLIT（或 DISPATCH）；重新拆分 → SPLIT（Brief 重生）；暂停 → PAUSED；继续 → 续跑；加预算 → 写 `budget_extensions` 后恢复（仅预算型 PAUSED）；收尾 → 未完成按 `partial` 交付后进 MERGE（仅预算型 PAUSED）；状态 → 按 state.json 打印任务表；取消 → 终止、保留产出、不回滚。
+`/plan`｜先写方案 → PLAN；确认开始｜go → SPLIT（或 DISPATCH）；重新拆分 → SPLIT（Brief 重生）；暂停 → PAUSED；继续 → 续跑；加预算 → 写 `budget_extensions` 后恢复（仅预算型 PAUSED）；收尾 → 未完成按 `partial` 交付后进 MERGE（仅预算型 PAUSED）；状态 → 按 state.json 打印任务表；取消 → 停止新增，核对在途任务，保留产出。
 
-## 阶段出口（不满足不得推进）
-
-- **PLAN**：PRD 八节齐全（硬约束段 + 锚点表）；五要素已澄清或记 `skip_reason`。
-- **AWAIT_CONFIRM**：用户明确确认；`prd_only` 时确认后 SPLIT→DISPATCH 一气呵成。
-- **SPLIT**：3–6 个 TaskSpec（7+ 须用户确认）、无空锚点；Brief 已与 PRD 对账；`structure.md` 七章节齐；`subagent.md` 已生成或复核。
-- **DISPATCH**：全部任务 `succeeded`/`failed`/`partial`/`blocked`；预算未超或已获人工确认。
-- **MERGE**：越界检测完成；锚点回写 PRD；`structure.md` 按 R-10.11 回写；`report.md` 已生成。
+3–5 项可合并记录，免独立规划、地图和报告文件，不免确认、写入边界与逐项验收。
 
 ## 禁止
 
