@@ -2,7 +2,7 @@
 
 **DeepSeek Harness 的子代理编排插件。** 当开发任务能拆成互不依赖的几块时，主 Agent 先写清目标、验收标准和各自可改的文件范围，经人确认后调用 DSH 原生子代理并行执行，最终统一验收。小修和串行任务由主 Agent 直接处理，不为编排而编排。
 
-当前为开发预览版（`1.8.0-alpha.1`）。**现有工作流由主 Agent 按规则推进；宿主尚不能自动接管、派发或恢复。** 插件不新增模型工具，不授予文件权限。`dsh-subagent-kerze` 是唯一安装包，不限定模型，也不替用户修改 preset。
+当前为开发预览版（`1.8.0-alpha.2`）。**现有工作流由主 Agent 按规则推进；宿主尚不能自动接管、派发或恢复。** 插件不新增模型工具，不授予文件权限。`dsh-subagent-kerze` 是唯一安装包，不限定模型，也不替用户修改 preset。
 
 | 我想了解 | 从这里开始 |
 |---|---|
@@ -49,7 +49,7 @@
 
 客户端先执行 `npm run build`：无新增依赖，将固定两文件图构建为 classic lazy factory [浏览器产物](<dist/client.js>)；`./client` 只导出产物，不直接向浏览器发送源码 ESM。文字经过 Client locale，主要导航有英文，规则说明仍以中文回退，不宣称完整英文翻译。
 
-关键默认值：`confirm_mode=prd_only`、`max_parallel=4`、`task_retry=0`、`brief.max_chars=600`、`structure.max_lines=150`、`subagent_guide.max_lines=120`、`cost.budget.max_dispatches=4`（80% 预警）。默认一批 3–4 项，还受宿主可用容量限制。达到规模线但并行收益不明确时仍直接做。`child_model` 默认 `{provider:'',model:'',reasoning_effort:'inherit'}`；旧 `role_model_map` 是历史字段，其输出上限/思考档**未绑定子请求**，不能视作有效模型配置。
+关键默认值：`confirm_mode=prd_only`、`max_parallel=8`、`task_retry=0`、`brief.max_chars=600`、`structure.max_lines=150`、`subagent_guide.max_lines=120`、`cost.budget.max_dispatches=8`（80% 预警）。默认一批 3–8 项，7 项起须额外确认，还受宿主可用容量限制。达到规模线但并行收益不明确时仍直接做。`child_model` 默认 `{provider:'',model:'',reasoning_effort:'inherit'}`；旧 `role_model_map` 是历史字段，其输出上限/思考档**未绑定子请求**，不能视作有效模型配置。
 
 同一 Run 内的任务一次发出，不能有上下游依赖；拆不出独立写入面就直接执行。历史彩排里的波次和接力并非现行规则。
 

@@ -19,7 +19,7 @@ test('state creates schema v2 with isolated task and immutable revision updates'
   assert.equal(original.revision, 0)
   assert.equal(original.tasks[0].status, 'pending')
   assert.equal(next.revision, 1)
-  assert.deepEqual(runCapacity(next), { dispatches: 1, inFlight: 1, remainingDispatches: 3, remainingParallel: 3 })
+  assert.deepEqual(runCapacity(next), { dispatches: 1, inFlight: 1, remainingDispatches: 7, remainingParallel: 7 })
   assert.equal(next.tasks[0].assignments[0].effective_execution, null)
   assert.equal(next.tasks[0].assignments[0].usage, null)
 })
@@ -96,8 +96,17 @@ test('invalid ids, duplicate tasks and unknown statuses are rejected', () => {
   assert.throws(() => settle(state, 'T01', 'd1', 'r1', 'in_flight'), /invalid terminal/)
 })
 
+test('defaults admit eight reservations but not a ninth', () => {
+  const taskIds = Array.from({ length: 9 }, (_, i) => `T${i}`)
+  const state = fresh({ taskIds })
+  const batch = taskIds.slice(0, 8).map(taskId => ({ taskId, dispatchKey: `d-${taskId}` }))
+  const full = reserveBatch(state, batch, { expectedRevision: 0 })
+  assert.deepEqual(runCapacity(full), { dispatches: 8, inFlight: 8, remainingDispatches: 0, remainingParallel: 0 })
+  assert.throws(() => reserve(full, 'T8', 'd-T8'), /budget exhausted/)
+})
+
 test('configuration snapshot uses effective limits and isolates explicit overrides', () => {
-  assert.deepEqual(fresh().limits, { max_dispatches: 4, max_parallel: 4 })
+  assert.deepEqual(fresh().limits, { max_dispatches: 8, max_parallel: 8 })
   assert.equal(fresh().config_snapshot.task_retry, 0)
   assert.equal(fresh().config_snapshot.brief.max_chars, 600)
   const config = { max_parallel: 8, task_retry: 2, cost: { budget: { max_dispatches: 6 } }, brief: { max_chars: 1200 } }

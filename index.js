@@ -43,7 +43,7 @@ const SECTION_ORDER = 60
 export const DEFAULT_CONFIG = {
   plugin: 'dsh-subagent-kerze',
   confirm_mode: 'prd_only',
-  max_parallel: 4,
+  max_parallel: 8,
   task_retry: 0,
   report: true,
   output_root: '.harness/runs/<run_id>/',
@@ -70,7 +70,7 @@ export const DEFAULT_CONFIG = {
   subagent_guide: { enabled: true, path: 'subagent.md', max_lines: 120, auto_create: true, gitignore: true },
   review: { local_first: true },
   coverage: { required: true },
-  cost: { budget: { max_dispatches: 4, warn_ratio: 0.8 } },
+  cost: { budget: { max_dispatches: 8, warn_ratio: 0.8 } },
   auto_plan_threshold: { min_files: 12, min_modules: 4, multi_perspective_research: false },
   subagent_cleanup: { enabled: false, retention_hours: 24, max_sessions: 200 },
 }

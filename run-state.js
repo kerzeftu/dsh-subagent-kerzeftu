@@ -88,7 +88,7 @@ function assertRevision(state, expectedRevision) {
 }
 
 export function createRunState({ runId, taskIds, config = {},
-  maxDispatches = config.cost?.budget?.max_dispatches ?? 4, maxParallel = config.max_parallel ?? 4,
+  maxDispatches = config.cost?.budget?.max_dispatches ?? 8, maxParallel = config.max_parallel ?? 8,
 }) {
   nonempty(runId, 'runId')
   if (!Array.isArray(taskIds) || taskIds.length === 0) throw new TypeError('taskIds must be nonempty')

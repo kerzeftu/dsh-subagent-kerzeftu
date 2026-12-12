@@ -56,7 +56,7 @@ test('render re-reads volatile values, limits child prompts and rejects invalid 
   assert.doesNotMatch(render({ scope: { origin: 'subagent' } }), /PLAN|budget=/)
   assert.match(render({ scope: {} }), /PLAN/)
   const invalid = { max_parallel: 1.2, child_model: { reasoning_effort: 'high' } }
-  assert.equal(normalizeConfig(invalid).max_parallel, 4)
+  assert.equal(normalizeConfig(invalid).max_parallel, 8)
   assert.deepEqual(normalizeConfig(invalid).child_model, DEFAULT_CONFIG.child_model)
   assert.equal(validateConfig(invalid).length, 2)
 })
@@ -71,7 +71,7 @@ test('apply registers one skeleton section with stable identity', () => {
   assert.equal(section.interpolate, false)
   const text = typeof section.text === 'function' ? section.text() : section.text
   assert.match(text, /## 生效配置/)
-  assert.match(text, /budget=4/)
+  assert.match(text, /budget=8/)
   assert.match(text, /trigger=12 文件 \/ 4 模块/)
   assert.match(text, /config\.default\.yaml/)
   assert.doesNotMatch(text, /按 wave/)
@@ -229,6 +229,6 @@ test('renderConfigSummary is one short line', () => {
   const summary = renderConfigSummary(normalizeConfig({}))
   assert.equal(summary.includes('\n'), false)
   assert.ok(summary.length <= 480, `summary is ${summary.length} chars`)
-  assert.match(summary, /max_parallel=4/)
+  assert.match(summary, /max_parallel=8/)
   assert.match(summary, /预警 80%/)
 })

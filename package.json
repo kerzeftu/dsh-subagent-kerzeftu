@@ -1,6 +1,6 @@
 {
   "name": "dsh-subagent-kerze",
-  "version": "1.8.0-alpha.1",
+  "version": "1.8.0-alpha.2",
   "private": true,
   "type": "module",
   "description": "Prompt-rules sub-agent orchestration for DeepSeek Harness: PRD → TaskSpec → parallel dispatch → merge/report. No new model tools.",
